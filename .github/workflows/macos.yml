@@ -1,0 +1,35 @@
+name: macOS viewer preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    name: macOS viewer preview (x64)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.0"
+          cache-dependency-path: experiments/tunnel/go.sum
+
+      - name: Build and package
+        run: bash scripts/package-macos.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: eclipse-viewer-preview-macos-x64
+          path: |
+            dist/eclipse-viewer-preview-macos-x64.dmg
+            dist/MoonlightSrc-6.1.0.tar.gz
+          if-no-files-found: error
+          compression-level: 0
