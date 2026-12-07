@@ -58,9 +58,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var appField: NSTextField!
     var statusLabel: NSTextField!
     var process: Process?
+    private static let sunshineRuntime = Bundle.main.bundleURL
+        .appendingPathComponent("Contents/Helpers/Sunshine.app/Contents/MacOS", isDirectory: true)
+    private var invitationTask: Process?
+
+    private var hostedInvitation: Process?
+    private var hostedInvitationInput: FileHandle?
+    private var hostedInvitationDetails: String?
+
+    private func configureMenu() {
+        let main = NSMenu()
+        let app = NSMenuItem()
+        app.submenu = NSMenu()
+        app.submenu?.addItem(withTitle: "Завершить Eclipse", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(app)
+        let edit = NSMenuItem()
+        edit.submenu = NSMenu(title: "Правка")
+        edit.submenu?.addItem(withTitle: "Копировать", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.submenu?.addItem(withTitle: "Вставить", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        main.addItem(edit)
+        NSApp.mainMenu = main
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        configureMenu()
         window = buildWindow()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -69,6 +91,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ notification: Notification) {
+        closeHostedInvitation()
+        if let task = invitationTask, task.isRunning { task.terminate() }
         terminateProcess()
     }
 
@@ -76,7 +100,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func buildWindow() -> NSWindow {
         let style: NSWindow.StyleMask = [.titled, .closable]
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 340),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 430),
                          styleMask: style, backing: .buffered, defer: false)
         w.title = "Eclipse"
         w.appearance = NSAppearance(named: .darkAqua)
@@ -134,6 +158,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         btnRow.spacing = 8
         btnRow.distribution = .fillEqually
 
+        let inviteBtn = NSButton(title: "Ввести код приглашения", target: self, action: #selector(resolveInvite(_:)))
+        inviteBtn.bezelStyle = .rounded
+
+        let hostBtn = NSButton(title: "Запустить Sunshine", target: self, action: #selector(startHost(_:)))
+        hostBtn.bezelStyle = .rounded
+        hostBtn.isHidden = !FileManager.default.isExecutableFile(
+            atPath: Self.sunshineRuntime.appendingPathComponent("sunshine").path)
+
+        let createBtn = NSButton(title: "Создать приглашение", target: self, action: #selector(createInvite(_:)))
+        createBtn.bezelStyle = .rounded
+        createBtn.isHidden = hostBtn.isHidden
+        let hostActions = NSStackView(views: [hostBtn, createBtn])
+        hostActions.orientation = .horizontal
+        hostActions.distribution = .fillEqually
+        hostActions.isHidden = hostBtn.isHidden
+
         // Row 6 — status
         statusLabel = NSTextField(wrappingLabelWithString: "")
         statusLabel.isEditable = false
@@ -150,7 +190,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         hint.font = NSFont.systemFont(ofSize: 11)
 
         // Assemble stack
-        let stack = NSStackView(views: [hostRow, resRow, fpsRow, bwRow, appRow, btnRow, statusLabel, hint])
+        let stack = NSStackView(views: [hostRow, resRow, fpsRow, bwRow, appRow, btnRow, inviteBtn, hostActions, statusLabel, hint])
         stack.orientation = .vertical
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
@@ -208,6 +248,72 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Actions
 
+    @objc private func resolveInvite(_ sender: Any?) {
+        guard invitationTask == nil, process == nil else { return }
+
+        let alert = NSAlert()
+        alert.messageText = "Приглашение Eclipse"
+        alert.informativeText = "Введи адрес сигнального сервера и код от хоста."
+        let form = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 84))
+        let server = NSTextField(frame: NSRect(x: 0, y: 60, width: 340, height: 24))
+        server.placeholderString = "Адрес сигнального сервера"
+        let code = NSSecureTextField(frame: NSRect(x: 0, y: 30, width: 340, height: 24))
+        code.placeholderString = "Код приглашения"
+        let lan = NSButton(checkboxWithTitle: "Разрешить HTTP в тестовой локальной сети", target: nil, action: nil)
+        lan.frame = NSRect(x: 0, y: 0, width: 340, height: 22)
+        [server, code, lan].forEach(form.addSubview)
+        server.nextKeyView = code
+        code.nextKeyView = lan
+        alert.accessoryView = form
+        alert.window.initialFirstResponder = server
+        alert.addButton(withTitle: "Принять")
+        alert.addButton(withTitle: "Отмена")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let origin = server.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let invitation = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !origin.isEmpty, invitation.utf8.count == 43,
+              invitation.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) ||
+                                        (48...57).contains($0) || $0 == 45 || $0 == 95 }) else {
+            setStatus("Проверь адрес сервера и код приглашения.")
+            return
+        }
+
+        let child = Process()
+        child.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/eclipse-invite")
+        child.arguments = ["join", "-server", origin] + (lan.state == .on ? ["-lan"] : [])
+        let input = Pipe()
+        let output = Pipe()
+        child.standardInput = input
+        child.standardOutput = output
+        child.standardError = FileHandle.nullDevice
+        child.terminationHandler = { [weak self] task in
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            let host = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                guard let self, self.invitationTask === task else { return }
+                self.invitationTask = nil
+                if task.terminationStatus == 0 && validateIPv4(host) {
+                    self.hostField.stringValue = host
+                    self.setStatus("Приглашение принято. Выполни сопряжение при первом входе, затем подключись.")
+                } else {
+                    self.setStatus("Не удалось принять приглашение. Проверь сервер и запроси новый код.")
+                }
+            }
+        }
+        invitationTask = child
+        do {
+            try child.run()
+            setStatus("Проверяю приглашение…")
+            defer { input.fileHandleForWriting.closeFile() }
+            try input.fileHandleForWriting.write(contentsOf: Data((invitation + "\n").utf8))
+        } catch {
+            if child.isRunning { child.terminate() }
+            invitationTask = nil
+            setStatus("Не удалось запустить проверку приглашения.")
+        }
+    }
+
     @objc func startButton(_ sender: Any?) {
         let host = currentHost()
         guard validateIPv4(host) else { setStatus("Ошибка: недействительный IPv4-адрес"); return }
@@ -228,22 +334,164 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         launch(moonlight, args: args, statusRunning: "Сопряжение с \(host)…")
     }
 
+    @objc private func startHost(_ sender: Any?) {
+        guard process == nil, invitationTask == nil else { return }
+        let runtime = Self.sunshineRuntime
+        let sunshine = runtime.appendingPathComponent("sunshine")
+        guard FileManager.default.isExecutableFile(atPath: sunshine.path) else {
+            setStatus("В этой сборке отсутствует Sunshine.")
+            return
+        }
+        let fm = FileManager.default
+        do {
+            let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                     appropriateFor: nil, create: true)
+            let home = support.appendingPathComponent("Eclipse/Host", isDirectory: true)
+            let configDir = home.appendingPathComponent(".config/sunshine", isDirectory: true)
+            try fm.createDirectory(at: configDir, withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+            let config = configDir.appendingPathComponent("sunshine.conf")
+            if !fm.fileExists(atPath: config.path) {
+                let defaults = """
+                upnp = disabled
+                origin_web_ui_allowed = pc
+                lan_encryption_mode = 2
+                wan_encryption_mode = 2
+                """
+                try Data((defaults + "\n").utf8).write(to: config, options: .withoutOverwriting)
+            }
+            var environment = ProcessInfo.processInfo.environment
+            environment["HOME"] = home.path
+            launch(sunshine.path, args: [config.path],
+                   statusRunning: "Sunshine запущен. Для настройки и PIN открой https://localhost:47990.",
+                   directoryOverride: runtime.deletingLastPathComponent().appendingPathComponent("Resources"),
+                   environment: environment, component: "Sunshine")
+        } catch {
+            setStatus("Не удалось подготовить настройки хоста Eclipse.")
+        }
+    }
+
+    @objc private func createInvite(_ sender: Any?) {
+        guard process?.executableURL == Self.sunshineRuntime.appendingPathComponent("sunshine"),
+              process?.isRunning == true else {
+            setStatus("Сначала запусти Sunshine.")
+            return
+        }
+        if let details = hostedInvitationDetails {
+            showHostedInvitation(details)
+            return
+        }
+        guard hostedInvitation == nil else { return }
+
+        let alert = NSAlert()
+        alert.messageText = "Создать приглашение"
+        alert.informativeText = "Введи IPv4 этого Mac в тестовой локальной сети. На этом адресе откроется сервер приглашений."
+        let addressField = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        addressField.placeholderString = "Например, 192.168.1.24"
+        alert.accessoryView = addressField
+        alert.window.initialFirstResponder = addressField
+        alert.addButton(withTitle: "Создать")
+        alert.addButton(withTitle: "Отмена")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let address = addressField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard validateIPv4(address) else {
+            setStatus("Проверь IPv4‑адрес этого Mac.")
+            return
+        }
+        let task = Process()
+        task.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/eclipse-invite")
+        task.arguments = ["host", "-local", "-address", address]
+        let input = Pipe()
+        let output = Pipe()
+        task.standardInput = input
+        task.standardOutput = output
+        task.standardError = FileHandle.nullDevice
+        hostedInvitation = task
+        hostedInvitationInput = input.fileHandleForWriting
+        task.terminationHandler = { [weak self] child in
+            DispatchQueue.main.async {
+                guard let self, self.hostedInvitation === child else { return }
+                self.closeHostedInvitation()
+            }
+        }
+        do {
+            try task.run()
+            setStatus("Создаю приглашение…")
+        } catch {
+            closeHostedInvitation()
+            setStatus("Не удалось запустить сервер приглашений.")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var data = Data()
+            while data.count < 44 {
+                guard let chunk = try? output.fileHandleForReading.read(upToCount: 44 - data.count),
+                      !chunk.isEmpty else { break }
+                data.append(chunk)
+                if data.last == 10 { break }
+            }
+            let code = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                guard let self, self.hostedInvitation === task else { return }
+                guard code.utf8.count == 43 else {
+                    self.closeHostedInvitation()
+                    self.setStatus("Не удалось создать приглашение. Проверь адрес и порт 8080.")
+                    return
+                }
+                let details = "http://\(address):8080\n\(code)"
+                self.hostedInvitationDetails = details
+                self.setStatus("Одноразовый код готов.")
+                self.showHostedInvitation(details)
+            }
+        }
+    }
+
+    private func showHostedInvitation(_ details: String) {
+        let alert = NSAlert()
+        alert.messageText = "Приглашение готово"
+        alert.informativeText = "Передай адрес сервера и код гостю. HTTP предназначен только для теста в доверенной локальной сети."
+        alert.addButton(withTitle: "Скопировать")
+        alert.addButton(withTitle: "Оставить открытым")
+        alert.addButton(withTitle: "Закрыть приглашение")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(details, forType: .string)
+        case .alertThirdButtonReturn:
+            closeHostedInvitation()
+            setStatus("Приглашение закрыто.")
+        default:
+            break
+        }
+    }
+
+    private func closeHostedInvitation() {
+        hostedInvitationInput?.closeFile()
+        hostedInvitationInput = nil
+        hostedInvitationDetails = nil
+        hostedInvitation = nil
+    }
+
     @objc func stopButton(_ sender: Any?) {
+        closeHostedInvitation()
         terminateProcess()
         setStatus("Остановлено")
     }
 
     // MARK: Process Management
 
-    private func launch(_ executable: String, args: [String], statusRunning: String) {
-        guard process == nil else {
+    private func launch(_ executable: String, args: [String], statusRunning: String,
+                        directoryOverride: URL? = nil, environment: [String: String]? = nil,
+                        component: String = "Moonlight") {
+        guard process == nil, invitationTask == nil else {
             setStatus("Дождись завершения текущего подключения.")
             return
         }
 
         let directory: URL
         do {
-            directory = try streamingDataDirectory()
+            directory = try directoryOverride ?? streamingDataDirectory()
         } catch {
             setStatus("Не удалось открыть папку настроек Eclipse.")
             return
@@ -253,6 +501,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         task.executableURL = URL(fileURLWithPath: executable)
         task.arguments = args
         task.currentDirectoryURL = directory
+        task.environment = environment
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
 
@@ -264,9 +513,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     if p.terminationReason == .uncaughtSignal {
                         self.setStatus("Подключение завершилось.")
                     } else if p.terminationStatus == 0 {
-                        self.setStatus("Moonlight завершил работу.")
+                        self.setStatus("\(component) завершил работу.")
                     } else {
-                        self.setStatus("Moonlight завершился с кодом \(p.terminationStatus). Проверь адрес и сопряжение.")
+                        self.setStatus("\(component) завершился с кодом \(p.terminationStatus).")
                     }
                 }
             }

@@ -30,6 +30,11 @@ cp "$work/$awg" "$payload/AmneziaWG/"
 cp "$root/windows/Eclipse.cmd" "$payload/"
 cp "$root/windows/sunshine-test.conf" "$payload/Sunshine/eclipse-test.conf"
 cp "$root/docs/windows-test.md" "$payload/Readme.md"
-(cd "$payload" && zip -q -0 -r "$work/payload.zip" .)
+(cd "$root"
+  export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
+  go build -trimpath -o "$payload/eclipse-signal.exe" ./cmd/eclipse-signal
+  go build -trimpath -o "$payload/eclipse-invite.exe" ./cmd/eclipse-invite
+)
+(cd "$payload" && zip -q -r "$work/payload.zip" .)
 cp "$root/windows/setup.go" "$work/setup.go"
 (cd "$work" && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$root/dist/Eclipse-Windows-x64-Test.exe" setup.go)

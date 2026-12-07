@@ -11,7 +11,8 @@ import (
 const maxBody = 2 << 10 // 2 KiB
 
 type createReq struct {
-	PublicKey string `json:"public_key"`
+	PublicKey     string `json:"public_key"`
+	StreamAddress string `json:"stream_address"`
 }
 
 type redeemReq struct {
@@ -26,12 +27,9 @@ type createResp struct {
 }
 
 type redeemResp struct {
-	SessionID  string `json:"session_id"`
-	GuestToken string `json:"guest_token"`
-}
-
-type peerResp struct {
-	PublicKey string `json:"public_key"`
+	SessionID     string `json:"session_id"`
+	GuestToken    string `json:"guest_token"`
+	StreamAddress string `json:"stream_address,omitempty"`
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
@@ -69,7 +67,7 @@ func NewHandler(store *Store) http.Handler {
 		if !decodeBody(w, r, &req) {
 			return
 		}
-		result, err := store.Create(req.PublicKey)
+		result, err := store.CreateWithAddress(req.PublicKey, req.StreamAddress)
 		if err != nil {
 			mapStoreError(w, err)
 			return
@@ -92,8 +90,9 @@ func NewHandler(store *Store) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, redeemResp{
-			SessionID:  result.SessionID,
-			GuestToken: result.GuestToken,
+			SessionID:     result.SessionID,
+			GuestToken:    result.GuestToken,
+			StreamAddress: result.StreamAddress,
 		})
 	})
 
@@ -108,7 +107,7 @@ func NewHandler(store *Store) http.Handler {
 			mapStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, peerResp{PublicKey: publicKey})
+		writeJSON(w, http.StatusOK, map[string]string{"public_key": publicKey})
 	})
 
 	mux.HandleFunc("DELETE /sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +173,7 @@ func writeError(w http.ResponseWriter, status int) {
 
 func mapStoreError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrInvalidKey), errors.Is(err, ErrInvalidCandidates):
+	case errors.Is(err, ErrInvalidKey), errors.Is(err, ErrInvalidAddress), errors.Is(err, ErrInvalidCandidates):
 		writeError(w, http.StatusBadRequest)
 	case errors.Is(err, ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized)

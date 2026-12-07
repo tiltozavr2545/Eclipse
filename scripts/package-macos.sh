@@ -44,6 +44,20 @@ bash "${root}/scripts/stage-moonlight.sh" "${app}" "${root}/dist"
   codesign --force --sign - --timestamp=none "$awg"
 )
 
+(
+  cd "${root}"
+  export GOTOOLCHAIN=go1.25.0 GOOS=darwin GOARCH=amd64 CGO_ENABLED=0
+  invite="${app}/Contents/Helpers/eclipse-invite"
+  go build -trimpath -o "$invite" ./cmd/eclipse-invite
+  lipo "$invite" -verify_arch x86_64
+  test "$(otool -l "$invite" | awk '$1 == "minos" {print $2}')" = "12.0"
+  codesign --force --sign - --timestamp=none "$invite"
+)
+
+if [[ -n "${ECLIPSE_SUNSHINE_STAGE:-}" ]]; then
+  bash "${root}/scripts/stage-sunshine-macos.sh" "${app}" "${ECLIPSE_SUNSHINE_STAGE}"
+fi
+
 codesign --force --sign - --timestamp=none "${app}"
 codesign --verify --deep --strict "${app}"
 
@@ -67,6 +81,9 @@ test "$(otool -l "${app}/Contents/MacOS/${executable}" | awk '$1 == "minos" {pri
 ln -s /Applications "${volume}/Applications"
 
 output="${root}/dist/eclipse-viewer-preview-macos-x64.dmg"
+if [[ -n "${ECLIPSE_SUNSHINE_STAGE:-}" ]]; then
+  output="${root}/dist/eclipse-host-guest-test-macos-x64.dmg"
+fi
 mkdir -p "$(dirname "${output}")"
 
 hdiutil create \

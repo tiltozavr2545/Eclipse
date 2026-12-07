@@ -1,13 +1,21 @@
-# macOS development preview
+# macOS component test
 
-The local preview is an Intel macOS 12 AppKit viewer with a private copy of Moonlight. It also ships the AmneziaWG daemon for component verification. The viewer leaves tunnel management to the existing system configuration in this build. It accepts a reachable Sunshine host address and runs pairing and streaming using its bundled Moonlight. Its portable working directory keeps preferences, certificates, and logs in Eclipse's application support directory.
+The Intel macOS 12 test DMG bundles Moonlight 6.1.0, a native Sunshine 0.23.1 build, and the AmneziaWG daemon. The AppKit interface can start the host, create a local invitation, accept an invitation, and run Moonlight. The standalone viewer preview exercises the same guest flow.
 
-The first release requires host and guest parity with Windows and all three bundled components. Current upstream Sunshine Intel binaries require macOS 14.2. The older Sunshine 0.19.1 Intel package targets macOS 11 but links to MacPorts libraries at fixed paths. Eclipse needs a compatible, self-contained host build and acceptance tests for capture, audio, and input. Eclipse's own AmneziaWG transport and the invitation flow are also pending.
+## Test a stream
 
-## Build the local preview
+1. On the host, start Sunshine. Complete the local Sunshine setup at `https://localhost:47990` and grant macOS capture and accessibility permissions if prompted.
+2. On the Mac host, choose **Создать приглашение** and enter its reachable private IPv4 address. Eclipse opens a short-lived signaling listener on that address and port 8080. Send the origin and the one-time code to the guest. The corresponding Windows steps are in the [Windows runbook](windows-test.md).
+3. On the Mac guest, choose **Ввести код приглашения**. Enter the origin and code. Enable the HTTP option only on a trusted LAN. After accepting the code, pair with Sunshine if needed, then select **Подключить**.
 
-Run `bash scripts/package-macos.sh` on an Intel Mac with Swift command-line tools and Go. The script verifies Moonlight and its source archive, builds and ad-hoc signs Eclipse, runs its self-test, and creates `dist/eclipse-viewer-preview-macos-x64.dmg`. The unmodified Moonlight 6.1.0 source archive is emitted alongside the image and the license is included in the bundle.
+The invitation exchanges a host address and the stream uses an existing reachable path. Eclipse leaves other VPNs, system routes, and DNS under system control. This check covers the local invitation flow. Automatic AmneziaWG setup and NAT traversal remain separate milestones.
 
-## Test a known host
+Sunshine 0.23.1 on Monterey has upstream host limitations for system audio and virtual gamepads. Confirm screen capture, audio input, and input permissions on the actual device. See the [Sunshine 0.23.1 macOS notes](https://docs.lizardbyte.dev/projects/sunshine/v0.23.1/about/setup.html#macos).
 
-Open Eclipse from the preview DMG. Enter the IPv4 address and published application name. First pair with the host and confirm the PIN in Sunshine, then connect. Leave the existing VPN active. This preview uses the existing network path and performs no VPN configuration.
+## Package for Intel Monterey
+
+Run `bash scripts/package-macos.sh` with Swift command-line tools and Go on an Intel Mac. Set `ECLIPSE_SUNSHINE_STAGE` to a verified Sunshine build directory with `sunshine`, `assets/apps.json`, `assets/web/index.html`, and `Sunshine-LICENSE` to produce the host-and-guest test DMG. The staging script checks the Intel slice, macOS 12.0 target, and Mach-O dependencies. The DMG is ad-hoc signed.
+
+The validated local Sunshine build used tag `v0.23.1` at commit `8b21db64fb8e8ffb9c24a412dbc66b7410699211` with its pinned submodules. It linked static Boost 1.80.0, Opus 1.5.2, miniupnpc 2.2.6, and OpenSSL 3.6.4 and used the macOS curl library. Build with `CMAKE_OSX_ARCHITECTURES=x86_64`, `CMAKE_OSX_DEPLOYMENT_TARGET=12.0`, `Boost_USE_STATIC_LIBS=ON`, `OPENSSL_USE_STATIC_LIBS=ON`, and `SUNSHINE_ASSETS_DIR_DEF=assets`. Gate `BOOST_LOG_DYN_LINK` on dynamic Boost in the upstream macOS CMake definitions. Build its web assets with the same output directory as the executable. See the [upstream build instructions](https://docs.lizardbyte.dev/projects/sunshine/v0.23.1/building/macos.html).
+
+See the [macOS release plan](future-development.md#macos-distribution) for the two planned GitHub Release variants.

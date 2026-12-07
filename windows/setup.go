@@ -79,7 +79,7 @@ func install(zr *zip.Reader) error {
 		count++
 	}
 
-	for _, file := range []string{"Eclipse.cmd", "Sunshine/sunshine.exe", "Moonlight/Moonlight.exe", "AmneziaWG/amneziawg-amd64-3.1.0.msi"} {
+	for _, file := range []string{"Eclipse.cmd", "eclipse-signal.exe", "eclipse-invite.exe", "Sunshine/sunshine.exe", "Moonlight/Moonlight.exe", "AmneziaWG/amneziawg-amd64-3.1.0.msi"} {
 		info, err := os.Stat(filepath.Join(installDir, filepath.FromSlash(file)))
 		if err != nil || !info.Mode().IsRegular() {
 			return fmt.Errorf("отсутствует компонент %q", file)

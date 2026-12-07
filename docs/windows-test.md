@@ -4,7 +4,14 @@ Run the x64 test EXE on Windows 11. It unpacks Sunshine 2026.914, Moonlight 6.2.
 
 Choose host on Windows. Set up Sunshine's local web console at https://localhost:47990. Use the Windows PC's reachable LAN address in Eclipse on the Mac. Start pairing on the Mac and enter the PIN in Sunshine, then start Desktop. Use a trusted local network for this component check. The launcher leaves UPnP off. Keep the existing VPN active.
 
-The Mac test is viewer-only. This check uses manual host addresses and pairing. It does not test Eclipse invitations, automatic tunnel setup, or NAT traversal. Confirm the test programs close before starting another run.
+## Connect by invitation on a trusted LAN
+
+1. Keep Sunshine running and open Eclipse.cmd again. Choose **Create invitation on this LAN**, then enter the Windows PC's private IPv4 address.
+2. Share the server origin and one-time code printed by Eclipse with the guest. Keep the invitation window open until the guest accepts.
+3. On the Mac choose **Ввести код приглашения**. Enter the origin and code, and enable LAN HTTP for this trusted-network test. After accepting the code, use **Сопряжение** when pairing with this host for the first time, then **Подключить**. On a Windows guest choose the pairing or Desktop invitation action in Eclipse.cmd. A Windows guest needs a fresh invitation for a second invitation action.
+4. Confirm the PIN in Sunshine on first pairing. Close the test processes after the stream.
+
+This test exchanges the host address over signaling and streams over the existing LAN or peer tunnel. It leaves all VPNs and routes under system control. Internet signaling requires TLS. Automatic tunnel setup and NAT traversal remain separate validation milestones.
 
 Upstream binaries and source
 - [Sunshine release and source](https://github.com/SunshineStream/Sunshine/releases/tag/v2026.914.233613)

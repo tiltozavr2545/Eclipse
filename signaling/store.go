@@ -6,11 +6,13 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"net/netip"
 	"sync"
 	"time"
 )
 
 var (
+	ErrInvalidAddress        = errors.New("signaling: invalid stream address")
 	ErrInvalidKey            = errors.New("signaling: invalid public key")
 	ErrInvitationUnavailable = errors.New("signaling: invitation unavailable")
 	ErrUnauthorized          = errors.New("signaling: unauthorized session")
@@ -23,6 +25,7 @@ type session struct {
 	hostHash        digest
 	guestHash       digest
 	hostKey         string
+	hostAddress     string
 	guestKey        string
 	expiresAt       time.Time
 	hostCandidates  CandidateSet
@@ -63,12 +66,24 @@ type CreateResult struct {
 
 // RedeemResult contains the guest's session identifier and credential.
 type RedeemResult struct {
-	SessionID  string
-	GuestToken string
+	SessionID     string
+	GuestToken    string
+	StreamAddress string
 }
 
 // Create registers a host and issues a single-use invitation.
 func (s *Store) Create(hostKey string) (CreateResult, error) {
+	return s.CreateWithAddress(hostKey, "")
+}
+
+// CreateWithAddress optionally advertises a reachable IPv4 stream address.
+func (s *Store) CreateWithAddress(hostKey, address string) (CreateResult, error) {
+	if address != "" {
+		ip, err := netip.ParseAddr(address)
+		if err != nil || !ip.Is4() || (!ip.IsPrivate() && !ip.IsLoopback()) {
+			return CreateResult{}, ErrInvalidAddress
+		}
+	}
 	if !validPublicKey(hostKey) {
 		return CreateResult{}, ErrInvalidKey
 	}
@@ -95,10 +110,11 @@ func (s *Store) Create(hostKey string) (CreateResult, error) {
 		return CreateResult{}, errors.New("signaling: credential collision")
 	}
 	s.sessions[result.SessionID] = &session{
-		inviteHash: inviteHash,
-		hostHash:   sha256.Sum256([]byte(result.HostToken)),
-		hostKey:    hostKey,
-		expiresAt:  now.Add(s.ttl),
+		inviteHash:  inviteHash,
+		hostHash:    sha256.Sum256([]byte(result.HostToken)),
+		hostKey:     hostKey,
+		hostAddress: address,
+		expiresAt:   now.Add(s.ttl),
 	}
 	s.invites[inviteHash] = result.SessionID
 	return result, nil
@@ -129,7 +145,7 @@ func (s *Store) Redeem(invite, guestKey string) (RedeemResult, error) {
 	record.guestHash = sha256.Sum256([]byte(token))
 	record.guestKey = guestKey
 	delete(s.invites, inviteHash)
-	return RedeemResult{SessionID: id, GuestToken: token}, nil
+	return RedeemResult{SessionID: id, GuestToken: token, StreamAddress: record.hostAddress}, nil
 }
 
 // Peer returns the other participant's key. The host sees an empty key until redemption.
