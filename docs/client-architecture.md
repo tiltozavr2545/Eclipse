@@ -1,20 +1,23 @@
 # Client architecture
 
-## Desktop application
+| Path | Responsibility |
+| --- | --- |
+| [`windows/`](../windows/) | Console launcher, Sunshine configuration and NSIS installer |
+| [`macos/`](../macos/) | AppKit launcher, component paths and macOS permissions |
+| [`cmd/eclipse-direct/`](../cmd/eclipse-direct/) | Shared session entry point, component startup, pairing, playback and teardown |
+| [`internal/tunnel/`](../internal/tunnel/) | Invitation exchange, endpoint selection, AmneziaWG peer setup and GameStream socket forwarding |
+| [`scripts/`](../scripts/) | Installer packaging, dependency staging and manual Windows TCP diagnostics |
+| [`cmd/eclipse-invite/`](../cmd/eclipse-invite/), [`inviteclient/`](../inviteclient/), [`signaling/`](../signaling/), [`cmd/eclipse-signal/`](../cmd/eclipse-signal/) | Legacy LAN invitation compatibility and local signaling diagnostics |
 
-The session controller owns the lifecycle from invitation to teardown. A Windows integration layer manages session-owned tunnel resources and streaming component processes. Test the privileges needed to create adapters and routes before choosing the installer and service model. Use host routes for peer tunnel addresses and preserve system default routes and DNS.
+The platform launchers pass component paths and stream options to `eclipse-direct`. The host prints the invitation on stdout. The guest receives it on stdin. The helper emits `READY` after the encrypted peer probe and local bridge setup succeed. A cancel signal or closing the input pipe ends a helper session and triggers its deferred cleanup.
 
-Keep tunnel operations behind a boundary covering setup, peer configuration, status, and teardown. Sunshine and Moonlight use the peer tunnel addresses. Validate Moonlight pairing and launch with the selected builds before choosing an automation approach. Scope Sunshine's session access to the tunnel peer and keep its administration interface local.
+## Connection path
 
-## Platform integration
+1. The host selects a public interface address, requests a temporary UPnP UDP mapping, or uses an explicitly forwarded endpoint supplied to the helper.
+2. The invitation includes the endpoint, an ephemeral X25519 public key and a random authorization secret. A single guest sends its public key directly to the host in an authenticated UDP message.
+3. The helper starts AmneziaWG on the same socket. It verifies an inner payload exchange before starting the GameStream bridge.
+4. The guest runs Moonlight against the local bridge at `127.0.0.1`. The host bridge forwards to its local Sunshine. The guest can pair first and choose the app, resolution, frame rate and bitrate.
 
-Both desktop apps own hosting and viewing. Each installer ships Sunshine, Moonlight, and AmneziaWG. Start the components using their bundled locations and keep Eclipse's credentials, certificates, and settings in its own application data directories. The current Intel Monterey preview exercises the viewer from a reachable host.
+The inner stack installs no system adapter, route or DNS settings. The system chooses the route for outer UDP packets. Verify direct connectivity with the intended VPN running. Keep Sunshine's administration interface local and limit host firewall exposure to the intended interface when running manual tests.
 
-Eclipse must coexist with an existing full-tunnel VPN. Keep ordinary traffic, system DNS, and the active VPN configuration under system control. The local AmneziaWG experiment checks TCP and UDP over two in-process peers without installing adapters or routes. See [the experiment](../experiments/tunnel/netstack_test.go).
-
-The inner network stack does not choose the outer UDP route. Verify that the nominated gaming path reaches the peer directly on the selected network interface while the existing VPN stays active. Run STUN and path checks on the same socket the tunnel uses. If a separate direct path is unavailable, end the attempt with a diagnostic.
-## Signaling and data path
-
-Signaling exchanges session state, public keys, and candidate endpoints over TLS. STUN discovers external UDP mappings. Both peers check candidate pairs and attempt direct connection over the selected path. Keep STUN, connectivity checks, and tunnel transport on the same UDP socket in the initial integration experiment so they use the same local endpoint. Verify the experiment against the actual Windows backend. Session readiness requires an authenticated AmneziaWG handshake and successful traffic inside the tunnel. See [ICE, RFC 8445](https://www.rfc-editor.org/rfc/rfc8445.html) and [amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go).
-
-When the path breaks, collect fresh endpoints and verify a new direct path before reporting recovery. Measure whether the selected streaming clients resume or need to reopen the stream. Bound setup and recovery with deadlines. Release session routes, adapters, and owned processes after cancellation, expiry, or failure. Recover stale session resources on restart.
+The macOS launcher also accepts the older server-issued invitation format and offers manual IPv4 pairing and playback. The compatible LAN server is a standalone diagnostic command. The direct invitation path is self-contained.

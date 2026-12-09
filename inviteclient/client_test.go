@@ -2,7 +2,9 @@ package inviteclient
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -26,6 +28,9 @@ func TestInviteAcrossTheHTTPAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := client.PeerPublicKey(ctx, host.ID, host.Token); !errors.Is(err, ErrPeerPending) {
+		t.Fatalf("peer before redemption: %v", err)
+	}
 	guest, err := client.Join(ctx, host.Code)
 	if err != nil {
 		t.Fatal(err)
@@ -33,6 +38,20 @@ func TestInviteAcrossTheHTTPAPI(t *testing.T) {
 	if guest.Address != "192.168.10.24" || guest.ID != host.ID {
 		t.Fatalf("wrong guest target: %q", guest.Address)
 	}
+	endpoint := netip.MustParseAddrPort("192.0.2.1:51820")
+	if err := client.PublishCandidates(ctx, host.ID, host.Token, signaling.CandidateSet{
+		Generation: 1, Endpoints: []netip.AddrPort{endpoint},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	set, err := client.ReadCandidates(ctx, guest.ID, guest.Token)
+	if err != nil || set.Generation != 1 || len(set.Endpoints) != 1 || set.Endpoints[0] != endpoint {
+		t.Fatalf("unexpected peer candidates: %+v, %v", set, err)
+	}
+	if key, err := client.PeerPublicKey(ctx, guest.ID, guest.Token); err != nil || len(key) != 32 {
+		t.Fatalf("unexpected peer key length %d: %v", len(key), err)
+	}
+
 	if _, err := client.Join(ctx, host.Code); err == nil {
 		t.Fatal("redeemed invitation accepted twice")
 	}

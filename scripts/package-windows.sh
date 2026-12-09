@@ -26,15 +26,43 @@ fetch "$moonlight" 6f91d268b41ed5ca8066d9d7578dc403b8db190991ff48f00b1700465f8f7
 fetch "$awg" a1b48ea8699cd347832a3691d832004574ef8ad65bcf887611ac8acb99b7de8b https://github.com/amnezia-vpn/amneziawg-windows-client/releases/download/3.1.0
 unzip -q "$work/$sunshine" -d "$payload"
 unzip -q "$work/$moonlight" -d "$payload/Moonlight"
+test -s "$payload/Sunshine/sunshine.exe"
+test -s "$payload/Moonlight/Moonlight.exe"
 cp "$work/$awg" "$payload/AmneziaWG/"
 cp "$root/windows/Eclipse.cmd" "$payload/"
-cp "$root/windows/sunshine-test.conf" "$payload/Sunshine/eclipse-test.conf"
-cp "$root/docs/windows-test.md" "$payload/Readme.md"
+cp "$root/assets/eclipse.ico" "$payload/"
+cp "$root/windows/sunshine.conf" "$payload/Sunshine/eclipse.conf"
+cp "$root/docs/windows-client.md" "$payload/Readme.md"
 (cd "$root"
   export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
-  go build -trimpath -o "$payload/eclipse-signal.exe" ./cmd/eclipse-signal
-  go build -trimpath -o "$payload/eclipse-invite.exe" ./cmd/eclipse-invite
+  go build -trimpath -o "$payload/eclipse-direct.exe" ./cmd/eclipse-direct
+  awg_module="$(go list -m -f '{{.Dir}}' github.com/amnezia-vpn/amneziawg-go/v3)"
+  cp "$awg_module/LICENSE" "$payload/AmneziaWG/AmneziaWG-Go-LICENSE.txt"
 )
-(cd "$payload" && zip -q -r "$work/payload.zip" .)
-cp "$root/windows/setup.go" "$work/setup.go"
-(cd "$work" && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$root/dist/Eclipse-Windows-x64-Test.exe" setup.go)
+makensis="${ECLIPSE_MAKENSIS:-makensis}"
+manifest="$work/uninstall-files.nsh"
+
+# Remove only paths shipped by this installer. Leave state created at runtime.
+(
+  cd "$payload"
+  find . -depth -mindepth 1 -print0 |
+    while IFS= read -r -d '' item; do
+      path="${item#./}"
+      case "$path" in
+        *'"'*|*'$'*|*$'\n'*|*$'\r'*) exit 1 ;;
+      esac
+      relative="${path//\//\\}"
+      if [[ -d "$item" ]]; then
+        printf 'RMDir "$INSTDIR\\%s"\n' "$relative"
+      else
+        printf 'Delete "$INSTDIR\\%s"\n' "$relative"
+      fi
+    done
+) > "$manifest"
+
+LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 "$makensis" -WX \
+  "-DPAYLOAD_DIR=$payload" \
+  "-DUNINSTALL_MANIFEST=$manifest" \
+  "-DOUTPUT_FILE=$work/Eclipse-Setup.exe" \
+  "$root/windows/Eclipse.nsi"
+mv -f "$work/Eclipse-Setup.exe" "$root/dist/Eclipse-Setup.exe"

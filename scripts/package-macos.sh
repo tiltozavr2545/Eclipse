@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ---------------------------------------------------------------------------
-# Build a minimal native macOS x86_64 viewer prototype and package it as a
-# verified DMG.  Run from any working directory; all paths are repo-relative.
-#
-# Requirements:  Xcode command-line tools (swiftc), macOS 12+ SDK.
-# ---------------------------------------------------------------------------
+# Package the complete Eclipse app for Intel macOS 12.
+sunshine_stage="${ECLIPSE_SUNSHINE_STAGE:?Set ECLIPSE_SUNSHINE_STAGE to a Monterey-compatible Sunshine build directory}"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -28,25 +24,26 @@ xcrun --sdk macosx swiftc \
   "${root}/macos/Eclipse.swift"
 
 cp "${root}/macos/Info.plist" "${app}/Contents/Info.plist"
+cp "${root}/assets/eclipse.icns" "${app}/Contents/Resources/"
 
-bash "${root}/scripts/stage-moonlight.sh" "${app}" "${root}/dist"
+bash "${root}/scripts/stage-moonlight.sh" "${app}" "${root}/dist/sources"
 
 (
-  cd "${root}/experiments/tunnel"
+  cd "${root}"
   export GOTOOLCHAIN=go1.25.0 GOOS=darwin GOARCH=amd64 CGO_ENABLED=0
   awg="${app}/Contents/Helpers/amneziawg"
   go build -trimpath -o "$awg" github.com/amnezia-vpn/amneziawg-go/v3
   lipo "$awg" -verify_arch x86_64
   test "$(otool -l "$awg" | awk '$1 == "minos" {print $2}')" = "12.0"
   "$awg" --version
+  direct="${app}/Contents/Helpers/eclipse-direct"
+  go build -trimpath -o "$direct" ./cmd/eclipse-direct
+  lipo "$direct" -verify_arch x86_64
+  test "$(otool -l "$direct" | awk '$1 == "minos" {print $2}')" = "12.0"
+  codesign --force --sign - --timestamp=none "$direct"
   module="$(go list -m -f '{{.Dir}}' github.com/amnezia-vpn/amneziawg-go/v3)"
   cp "$module/LICENSE" "${app}/Contents/Resources/AmneziaWG-LICENSE.txt"
   codesign --force --sign - --timestamp=none "$awg"
-)
-
-(
-  cd "${root}"
-  export GOTOOLCHAIN=go1.25.0 GOOS=darwin GOARCH=amd64 CGO_ENABLED=0
   invite="${app}/Contents/Helpers/eclipse-invite"
   go build -trimpath -o "$invite" ./cmd/eclipse-invite
   lipo "$invite" -verify_arch x86_64
@@ -54,9 +51,7 @@ bash "${root}/scripts/stage-moonlight.sh" "${app}" "${root}/dist"
   codesign --force --sign - --timestamp=none "$invite"
 )
 
-if [[ -n "${ECLIPSE_SUNSHINE_STAGE:-}" ]]; then
-  bash "${root}/scripts/stage-sunshine-macos.sh" "${app}" "${ECLIPSE_SUNSHINE_STAGE}"
-fi
+bash "${root}/scripts/stage-sunshine-macos.sh" "${app}" "${sunshine_stage}"
 
 codesign --force --sign - --timestamp=none "${app}"
 codesign --verify --deep --strict "${app}"
@@ -80,10 +75,8 @@ test "$(otool -l "${app}/Contents/MacOS/${executable}" | awk '$1 == "minos" {pri
 
 ln -s /Applications "${volume}/Applications"
 
-output="${root}/dist/eclipse-viewer-preview-macos-x64.dmg"
-if [[ -n "${ECLIPSE_SUNSHINE_STAGE:-}" ]]; then
-  output="${root}/dist/eclipse-host-guest-test-macos-x64.dmg"
-fi
+output="${root}/dist/Eclipse-macOS-x64.dmg"
+image="${stage}/Eclipse-macOS-x64.dmg"
 mkdir -p "$(dirname "${output}")"
 
 hdiutil create \
@@ -92,8 +85,9 @@ hdiutil create \
   -fs HFS+ \
   -format UDZO \
   -ov \
-  "${output}"
+  "${image}"
 
-hdiutil verify "${output}"
+hdiutil verify "${image}"
+mv -f "${image}" "${output}"
 
 echo "Created ${output}" >&2

@@ -45,7 +45,7 @@ Compare the reported source address and interface to the guest's tunnel configur
 
 ## Validate direct connectivity
 
-Repeat after the traversal prototype exists on separate home networks and with a mobile connection behind CGNAT. Include a blocked direct UDP case, a brief disconnection, and an endpoint change. Verify with a local capture that media and input remain on the peer path. Check that timelines distinguish signaling, candidate checks, tunnel handshake, pairing, playback, and cleanup. Publish sanitized results with component builds and observed outcomes.
+Repeat on separate home networks and with a mobile connection behind CGNAT. Include a blocked direct UDP case, a brief disconnection, and an endpoint change. Verify with a local capture that media and input remain on the peer path. Check that timelines distinguish signaling, candidate checks, tunnel handshake, pairing, playback, and cleanup. Publish sanitized results with component builds and observed outcomes.
 
 On exit, verify that session-owned processes and tunnel configuration are removed and ordinary internet access works. Repeat after interruption and restart.
 
@@ -64,4 +64,12 @@ Run `go run ./cmd/eclipse-signal` from the project directory. It binds to IPv4 l
 
 A candidate publication replaces the publisher’s previous list. Start at generation 1 and increment it for each update. An empty list clears the published endpoints. The server returns generation 0 and null endpoints until the peer publishes. The server checks endpoint syntax and never sends traffic to those addresses.
 
-The default listener is for local development. Internet deployment requires TLS, request throttling, and operational limits before exposure.
+## Use direct invitations
+
+The host application opens an embedded UDP listener and starts its bundled Sunshine. It selects a public interface address or obtains a temporary UDP forwarding rule from a local UPnP gateway whose WAN IPv4 address is public. The invitation includes that endpoint, an ephemeral host public key, and a random authorization secret. Share the code with the intended guest only. It expires after five minutes and admits one guest. The initial authenticated UDP message and AmneziaWG use the same host port.
+
+On the host, create an invitation. On the guest, paste the complete code. For a new Sunshine host, select first-time pairing and confirm completion in Moonlight. The bundled Sunshine receives the pairing PIN automatically. Eclipse starts the selected stream after closing the pairing window. On later visits, leave first-time pairing off.
+
+The embedded listener exchanges keys with the guest and carries the stream directly. It requires a working incoming UDP path on the host. A public IPv6 address may still need an inbound firewall rule and an IPv6-capable guest. If the router cannot map a public IPv4 port, or the host is behind CGNAT with no usable IPv6, the app cannot establish an Internet session. For an existing manual forwarding rule, use `eclipse-direct -host -endpoint public-ip:port` after launching Sunshine. Keep the helper terminal open for the duration of the session. Neither client uses external signaling or STUN in this flow.
+
+Regular OS traffic continues to use its existing route and DNS. Only the GameStream ports are bridged over the userspace tunnel. Ordinary application exit releases any UPnP mapping created for the session.

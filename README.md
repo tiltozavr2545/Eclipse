@@ -1,17 +1,16 @@
 # Eclipse
 
-Eclipse is a direct game-streaming project for Windows and macOS, with hosting and viewing planned on both platforms. The host creates a session and shares an invitation code. The guest enters the code to watch and send keyboard, mouse, or gamepad input.
+<img src="assets/eclipse.png" width="96" height="96" alt="Eclipse app icon">
 
-Sunshine captures and encodes on the host. Moonlight receives and decodes on the guest. AmneziaWG carries their traffic over a direct encrypted peer-to-peer tunnel. A signaling service exchanges connection metadata. Sessions require a direct path and end if one cannot be established within the connection deadline.
+Eclipse streams a game or desktop directly between Windows and macOS. The host starts Sunshine and shares a one-use invitation. The guest enters the invitation and opens the stream in Moonlight. The shared Go helper runs AmneziaWG in userspace and forwards GameStream traffic between the peers.
 
-## Status
+| Platform | Installer | Guide |
+| --- | --- | --- |
+| Windows x64 | `dist/Eclipse-Setup.exe` | [Windows](docs/windows-client.md) |
+| Intel macOS 12+ | `dist/Eclipse-macOS-x64.dmg` | [macOS](docs/macos-client.md) |
 
-The Go signaling prototype and manual Windows validation instructions are available. The first streaming milestone is a manually configured stream over AmneziaWG on two physical Windows PCs. See the [documentation index](docs/README.md) and [implementation plan](docs/implementation-plan.md).
+Both packages include the host and guest components. Internet sessions require a reachable incoming UDP path on the host. The guides explain the required permissions and platform-specific component limitations.
 
-## macOS development preview
+Run `go test ./...` and `go vet ./...` from the repository root with Go 1.25 or later. The loopback tests cover the encrypted tunnel and socket forwarding. Pairing, playback, input and connectivity across separate networks still require physical-device acceptance testing.
 
-The Intel macOS viewer targets macOS 12 Monterey and newer. The preview embeds Moonlight and uses a reachable host for manual streaming tests. The complete macOS installer will also bundle Sunshine and AmneziaWG. See the [macOS guide](docs/macos-client.md) for DMG installation and connection setup.
-
-## Run the local signaling prototype
-
-With Go 1.22 or later, run `go run ./cmd/eclipse-signal`. The prototype listens on `127.0.0.1:8080`. Run `go test ./...` to exercise the signaling flow. See [the local API](docs/operations.md#local-signaling-prototype).
+See the [documentation index](docs/README.md) for the architecture, runbook, and implementation plan.

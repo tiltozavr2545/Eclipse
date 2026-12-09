@@ -111,7 +111,8 @@ func cmdHost(args []string) error {
 		return fmt.Errorf("create invitation: %w", err)
 	}
 
-	fmt.Println(sess.Code)
+	// Print the single shareable line: origin, one ASCII space, one-time code.
+	fmt.Println(inviteclient.InviteLine(*server, sess.Code))
 
 	fmt.Fprintln(os.Stderr, "Нажми Enter, чтобы закрыть приглашение.")
 	input.Scan()
@@ -137,22 +138,32 @@ func cmdJoin(args []string) error {
 	}
 
 	input := bufio.NewScanner(os.Stdin)
+	var code string
 	if *server == "" {
-		fmt.Fprint(os.Stderr, "Адрес сигнального сервера: ")
-		if !input.Scan() {
-			return fmt.Errorf("missing signaling origin")
+		// Interactive guest flow: one stdin line carries origin and code.
+		fmt.Fprint(os.Stderr, "Строка приглашения: ")
+		line, err := readCode(input)
+		if err != nil {
+			return err
 		}
-		*server = strings.TrimSpace(input.Text())
+		origin, parsed, err := inviteclient.ParseInviteLine(line)
+		if err != nil {
+			return fmt.Errorf("parse invitation line: %w", err)
+		}
+		code = parsed
+		*server = origin
+	} else {
+		// Scripted callers keep passing the code-only line via stdin.
+		var err error
+		code, err = readCode(input)
+		if err != nil {
+			return fmt.Errorf("read code: %w", err)
+		}
 	}
 	ctx := context.Background()
 	c, err := inviteclient.New(*server, *lan)
 	if err != nil {
 		return err
-	}
-
-	code, err := readCode(input)
-	if err != nil {
-		return fmt.Errorf("read code: %w", err)
 	}
 
 	guest, err := c.Join(ctx, code)

@@ -1,12 +1,14 @@
 # Implementation plan
 
-- [x] Define product scope, architecture, and validation milestones.
-- [ ] **Manual streaming baseline.** Establish AmneziaWG with known endpoints between two Windows PCs. Use the documented configuration templates and TCP diagnostic. Pair Sunshine and Moonlight and verify streaming and input using the [runbook](operations.md).
-- [ ] **Windows integration.** Automate start, status, and teardown for the tunnel and streaming components. Verify Moonlight pairing automation and cleanup after partial startup or interruption.
-- [ ] **Direct connection experiment.** Verify STUN and UDP hole punching against the actual AmneziaWG transport on separate networks. Require a real handshake and tunneled packet exchange. Run this experiment as soon as the manual baseline is available, alongside component automation.
-- [ ] **Invitation flow.** Implement signaling, expiring invitations, endpoint exchange, and direct connection state. Exercise successful setup, timeout, and recovery. The loopback prototype currently handles session creation, one-time redemption, peer public keys, candidate publication, and closure.
-- [ ] **Platform parity and packaging.** Implement host and guest on Windows and macOS. Package owned copies of Sunshine, Moonlight, and AmneziaWG in each installer. Find or build a compatible Sunshine version for Intel Monterey. Confirm the components run on a clean machine and keep their settings independent from existing installations.
-- [ ] **First release validation.** Verify the matrix below with invitation creation, connection, display, audio, keyboard, mouse, gamepad, and cleanup. Exercise the direct-only failure path and repeat with a separate full-tunnel VPN enabled.
+- [x] Define product scope, connection architecture and the device validation matrix.
+- [x] Use the shared direct helper in the Windows and macOS launchers, with host, guest, pairing and stream settings on both platforms.
+- [x] Maintain one installer per platform and run Go checks from the repository root.
+- [x] Cover local invitation exchange, AmneziaWG payload transfer, TCP and UDP forwarding and router mapping behavior with automated tests.
+- [ ] **Manual streaming baseline.** Use two Windows PCs and a known tunnel path to verify Sunshine, Moonlight, audio and input independently of invitation automation. Follow the [runbook](operations.md#validate-the-first-milestone).
+- [ ] **Installer and session lifecycle.** On clean systems, verify installation, initial pairing, repeat connections and removal. Check that normal exit, partial startup and interruption release component processes, ports and router mappings.
+- [ ] **Direct connectivity.** Check public IPv4, mapped IPv4 and IPv6 on separate networks. Exercise expired invitations, a second guest, unavailable incoming UDP and operation with a full-tunnel VPN.
+- [ ] **Playback acceptance.** Run the matrix below with invitation creation, connection, display, audio, keyboard, mouse and gamepad. Record the OS build, component versions, stream settings and peripherals. Track macOS host capabilities against the [bundled Sunshine version](macos-client.md).
+- [ ] **Distribution.** Reproduce the pinned Monterey Sunshine stage from a clean machine and validate the final installers and redistribution materials.
 
 | Host | Guest |
 | --- | --- |
@@ -15,4 +17,4 @@
 | macOS | Windows |
 | macOS | macOS |
 
-Use physical Windows 10/11 PCs and at least one Intel Monterey Mac for acceptance. Record which OS builds and peripheral types were used. Verify that ordinary traffic continues to use the active VPN during and after an Eclipse session.
+Use physical Windows PCs and an Intel Monterey Mac for acceptance. Check that ordinary traffic continues to use the active VPN during and after a session.

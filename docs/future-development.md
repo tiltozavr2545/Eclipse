@@ -1,16 +1,8 @@
 # Future development
 
-- Choose a signaling implementation and persistence details after the direct connection experiment.
-- Pin Windows component builds and check redistribution terms and installation requirements before packaging.
-- Measure stream performance and direct connection success across actual Russian provider networks. Record network conditions and negotiated settings.
-- Evaluate additional tunnel protocols against the same direct-only routing and session lifecycle requirements.
-- Add in-app controls for resolution, frame rate, bitrate, and VPN settings after host and guest flows reach parity.
-
-## macOS distribution
-
-Prepare two macOS DMGs when work starts on the first GitHub Release:
-
-- **Monterey-compatible build.** Keep support for Intel macOS 12 and pin the bundled components to verified Monterey-compatible versions.
-- **Current-component build.** Bundle the current stable versions of Sunshine, Moonlight, and AmneziaWG. Verify the supported Mac architectures and minimum macOS version against the bundled binaries, then label the GitHub Release asset accordingly.
-
-Defer implementation of the current-component build until GitHub Release preparation begins. Build and verify both variants in GitHub Actions before publishing them with the release.
+- Measure connection success and stream performance across the provider networks used by participants. Record negotiated settings and sanitized outcomes.
+- Improve stage-specific diagnostics for endpoint selection, tunnel setup, pairing, playback and cleanup.
+- Define how a session should recover after endpoint changes and transient loss. Keep media and input on the direct peer path.
+- Evaluate alternative direct tunnel protocols against routing isolation and session lifecycle requirements.
+- Add host bitrate limits, persistent stream preferences and in-app VPN controls after the physical-device acceptance matrix passes.
+- Make the pinned Monterey Sunshine build reproducible from a clean checkout before automated DMG publication. Assess code signing and notarization before distribution.

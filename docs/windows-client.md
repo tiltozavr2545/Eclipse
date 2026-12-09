@@ -1,0 +1,27 @@
+# Eclipse for Windows
+
+Run `Eclipse-Setup.exe` on Windows 11 x64. The installer places the components in `%LOCALAPPDATA%\Programs\Eclipse` and creates an Eclipse shortcut in the Start menu. Select the desktop shortcut in the component list if you want one. Launch Eclipse from either shortcut.
+
+The package includes Sunshine 2026.914, Moonlight 6.2.0, and the shared AmneziaWG userspace helper. It also includes the official AmneziaWG 3.1.0 MSI for the manual tunnel baseline. The installer leaves the MSI available for manual use and installs no separate service. Remove Eclipse from **Settings → Apps → Installed apps**. The uninstaller removes the bundled files and its shortcuts while leaving separately created data.
+
+## Test a direct stream
+
+1. On the host, choose **Create invitation**. Eclipse starts the bundled Sunshine and opens the direct listener. Copy the full code beginning with `eclipse1:` and send it to the guest.
+2. On the guest, select **Stream settings** to adjust resolution, frame rate or bitrate. Choose **Paste invitation** and indicate whether this is the first pairing with the host. Press Enter for Desktop or enter a Sunshine app name, then paste the complete code.
+3. For the first connection, confirm pairing completion in Moonlight. Eclipse supplies the PIN and starts the selected app after the pairing dialog closes.
+
+Keep both Eclipse windows open during the test. The host needs a reachable UDP port through a public interface or a router with UPnP and a public WAN address. The [connection details](operations.md#use-direct-invitations) describe the behavior with IPv6 and CGNAT.
+
+For 4K/60 testing, select 2160p and 60 FPS in **Stream settings**. Keep the bitrate within the sustained upload capacity of the host and download capacity of the guest. Use Moonlight's statistics overlay to record actual FPS, network packet loss, and decoder latency. Test hardware encoding and decoding on the intended machines.
+
+The direct helper limits the Moonlight packet size to 1088 bytes and the tunnel MTU to 1200 bytes to leave room for encryption and IP headers. The optional loopback load test drives both UDP bridges at 80 Mbps. Run `ECLIPSE_STREAM_LOAD_TEST=1 go test -v -run TestStreamUDPLoad ./internal/tunnel` from the repository root. It measures packet delivery without encoding, decoding, or a real Internet path.
+
+Upstream binaries and source
+- [Sunshine release and source](https://github.com/SunshineStream/Sunshine/releases/tag/v2026.914.233613)
+- [Moonlight release and source](https://github.com/moonlight-stream/moonlight-qt/releases/tag/v6.2.0)
+- [AmneziaWG release and source](https://github.com/amnezia-vpn/amneziawg-windows-client/releases/tag/3.1.0)
+
+
+## Build the installer
+
+Run `bash scripts/package-windows.sh` with Go 1.25 or later, curl, unzip, shasum and NSIS. Set `ECLIPSE_MAKENSIS` to an explicit compiler path when it is outside `PATH`. The output is `dist/Eclipse-Setup.exe`. Optionally set `ECLIPSE_WINDOWS_CACHE_DIR` to a directory with the pinned upstream archives. The script verifies their SHA-256 digests before staging.

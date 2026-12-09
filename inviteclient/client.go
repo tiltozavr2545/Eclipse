@@ -34,6 +34,27 @@ type GuestSession struct {
 	Address string `json:"stream_address"`
 }
 
+// InviteLine joins the signaling origin and the one-time code into the single
+// shareable line that hosts print and guests paste.
+func InviteLine(origin, code string) string { return origin + " " + code }
+
+// ParseInviteLine splits a combined invitation line into the signaling origin
+// and the one-time code. The line contains exactly one ASCII space between
+// non-empty parts, and the code uses the strict base64url encoding of the
+// one-time code. Origin syntax is validated later by New.
+func ParseInviteLine(line string) (origin, code string, err error) {
+	line = strings.TrimSpace(line)
+	if strings.Count(line, " ") != 1 {
+		return "", "", errors.New("invitation line must contain exactly one ASCII space")
+	}
+	parts := strings.SplitN(line, " ", 2)
+	origin, code = parts[0], parts[1]
+	if origin == "" || !opaque(code) {
+		return "", "", errors.New("invalid invitation line")
+	}
+	return origin, code, nil
+}
+
 func New(base string, allowLAN bool) (*Client, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Opaque != "" ||
@@ -65,16 +86,27 @@ func New(base string, allowLAN bool) (*Client, error) {
 }
 
 func (c *Client) Create(ctx context.Context, address string) (HostSession, error) {
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return HostSession{}, err
+	}
+	return c.CreateWithKey(ctx, address, key.PublicKey())
+}
+
+// CreateWithKey announces a session on the signaling origin using a caller
+// supplied X25519 public key. The key is serialized as strict standard
+// base64 of its 32 public bytes.
+func (c *Client) CreateWithKey(ctx context.Context, address string, key *ecdh.PublicKey) (HostSession, error) {
 	if !streamAddress(address) {
 		return HostSession{}, errors.New("stream address must be a private or loopback IPv4")
 	}
-	key, err := ephemeralKey()
+	publicKey, err := publicKeyString(key)
 	if err != nil {
 		return HostSession{}, err
 	}
 	var session HostSession
 	err = c.request(ctx, http.MethodPost, "/sessions", "", map[string]string{
-		"public_key": key, "stream_address": address,
+		"public_key": publicKey, "stream_address": address,
 	}, http.StatusCreated, &session)
 	if err != nil {
 		return HostSession{}, err
@@ -86,16 +118,27 @@ func (c *Client) Create(ctx context.Context, address string) (HostSession, error
 }
 
 func (c *Client) Join(ctx context.Context, code string) (GuestSession, error) {
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return GuestSession{}, err
+	}
+	return c.JoinWithKey(ctx, code, key.PublicKey())
+}
+
+// JoinWithKey redeems a one-time invitation code on the signaling origin
+// using a caller supplied X25519 public key. The key is serialized as
+// strict standard base64 of its 32 public bytes.
+func (c *Client) JoinWithKey(ctx context.Context, code string, key *ecdh.PublicKey) (GuestSession, error) {
 	if !opaque(code) {
 		return GuestSession{}, errors.New("invalid invitation code")
 	}
-	key, err := ephemeralKey()
+	publicKey, err := publicKeyString(key)
 	if err != nil {
 		return GuestSession{}, err
 	}
 	var session GuestSession
 	if err := c.request(ctx, http.MethodPost, "/invitations/redeem", "", map[string]string{
-		"public_key": key, "invitation_code": code,
+		"public_key": publicKey, "invitation_code": code,
 	}, http.StatusOK, &session); err != nil {
 		return GuestSession{}, err
 	}
@@ -149,12 +192,13 @@ func (c *Client) request(ctx context.Context, method, path, token string, body a
 	return nil
 }
 
-func ephemeralKey() (string, error) {
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return "", err
+// publicKeyString validates that the key is an X25519 key and serializes
+// only its 32 public bytes as strict standard base64.
+func publicKeyString(key *ecdh.PublicKey) (string, error) {
+	if key == nil || key.Curve() != ecdh.X25519() {
+		return "", errors.New("an X25519 public key is required")
 	}
-	return base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()), nil
+	return base64.StdEncoding.EncodeToString(key.Bytes()), nil
 }
 
 func opaque(value string) bool {

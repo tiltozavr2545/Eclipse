@@ -12,6 +12,9 @@
   <key>CFBundleIdentifier</key>
   <string>com.tiltozavr2545.eclipse</string>
 
+  <key>CFBundleIconFile</key>
+  <string>eclipse.icns</string>
+
   <key>CFBundleName</key>
   <string>Eclipse</string>
 

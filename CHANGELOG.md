@@ -2,9 +2,18 @@
 
 ## Unreleased
 
+- Consolidated distribution into one Windows x64 installer and one Intel macOS DMG. Both ship hosting and viewing.
+- Moved the shared direct tunnel and session helper into the root Go module and aligned stream options across both launchers.
+
+- Added the Eclipse icon to the macOS app and the Windows installer, uninstaller, and shortcuts.
+
 - Added the project brief, architecture, and implementation plan for direct game streaming on Windows.
 - Added a guest-side TCP diagnostic for the manual streaming baseline.
 - Added manual AmneziaWG configuration templates and a loopback Go signaling prototype for single-use invitations and peer key and endpoint exchange.
 - Added a native Intel Monterey development viewer with a private Moonlight bundle and a GitHub Actions packaging workflow.
 - Added a Windows x64 component test EXE and bundled the Monterey-targeted AmneziaWG daemon in the Mac viewer preview.
 - Added one-time invitations over a reachable LAN or tunnel and a local Intel Monterey test DMG with a self-contained Sunshine host.
+- Added a single copy-and-paste invitation line for switching between Mac and Windows.
+- Added a Windows installer with Start menu and optional desktop shortcuts and an uninstaller.
+- Added single-code invitations in both clients using a host-embedded listener and a direct AmneziaWG tunnel.
+- Tuned UDP buffers and video packet size for high-bitrate streaming. The Windows settings offer 60 and 80 Mbps options.
