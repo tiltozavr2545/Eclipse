@@ -1,6 +1,6 @@
 # Eclipse for macOS
 
-The Intel macOS 12 DMG bundles Moonlight 6.1.0, a native Sunshine 0.23.1 build, and the AmneziaWG daemon. The AppKit interface can start the host, create a local invitation, accept an invitation, and run Moonlight. Drag Eclipse into Applications and launch it from there. For an existing LAN or manual tunnel, use the IPv4 field and the manual pairing and playback actions.
+Eclipse requires macOS 14.2 or later. Use `Eclipse-macOS-x64.dmg` on Intel or `Eclipse-macOS-arm64.dmg` on Apple Silicon. Both include Moonlight 6.2.0, Sunshine 2026.914.233613, and the AmneziaWG daemon. The AppKit interface can start the host, create a local invitation, accept an invitation, and run Moonlight. Drag Eclipse into Applications and launch it from there. For an existing LAN or manual tunnel, use the IPv4 field and the manual pairing and playback actions.
 
 ## Test a stream
 
@@ -10,10 +10,14 @@ The Intel macOS 12 DMG bundles Moonlight 6.1.0, a native Sunshine 0.23.1 build, 
 
 The host needs a reachable incoming UDP path. The [connection details](operations.md#use-direct-invitations) describe router support, IPv6 and CGNAT.
 
-Sunshine 0.23.1 on Monterey has upstream host limitations for system audio and virtual gamepads. Confirm screen capture, audio input, and input permissions on the actual device. See the [Sunshine 0.23.1 macOS notes](https://docs.lizardbyte.dev/projects/sunshine/v0.23.1/about/setup.html#macos).
+Sunshine can capture system audio via Audio Tap when Audio Sink is left blank. The bundled version does not support virtual gamepads on macOS. Confirm screen capture, audio and input permissions on the actual device. See the [Sunshine macOS notes](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2getting__started.html#macos-1).
 
-## Package for Intel Monterey
+Include macOS 14.2 in Intel host acceptance testing. The upstream Intel Sunshine executable declares 14.2, and several libraries in its bundle were built with a 15.0 deployment target.
 
-Run `bash scripts/package-macos.sh` with Swift command-line tools and Go 1.25 or later on an Intel Mac. Set `ECLIPSE_SUNSHINE_STAGE` to a verified Sunshine build directory with `sunshine`, `assets/apps.json`, `assets/web/index.html`, and `Sunshine-LICENSE` to produce `dist/Eclipse-macOS-x64.dmg`. Set `ECLIPSE_MOONLIGHT_CACHE_DIR` to use cached, checksum-verified Moonlight archives. The upstream Moonlight source archive is staged under `dist/sources/`. The staging script checks the Intel slice, macOS 12.0 target, and Mach-O dependencies. The DMG is ad-hoc signed.
+## Build the installers
 
-The validated local Sunshine build used tag `v0.23.1` at commit `8b21db64fb8e8ffb9c24a412dbc66b7410699211` with its pinned submodules. It linked static Boost 1.80.0, Opus 1.5.2, miniupnpc 2.2.6, and OpenSSL 3.6.4 and used the macOS curl library. Build with `CMAKE_OSX_ARCHITECTURES=x86_64`, `CMAKE_OSX_DEPLOYMENT_TARGET=12.0`, `Boost_USE_STATIC_LIBS=ON`, `OPENSSL_USE_STATIC_LIBS=ON`, and `SUNSHINE_ASSETS_DIR_DEF=assets`. Gate `BOOST_LOG_DYN_LINK` on dynamic Boost in the upstream macOS CMake definitions. Build its web assets with the same output directory as the executable. See the [upstream build instructions](https://docs.lizardbyte.dev/projects/sunshine/v0.23.1/building/macos.html).
+On macOS, install Swift command-line tools and Go 1.25 or later. Run `bash scripts/package-macos.sh x86_64` for Intel and `bash scripts/package-macos.sh arm64` for Apple Silicon. Without an argument the script uses the current architecture.
+
+The script verifies the SHA-256 digests of the pinned upstream downloads, embeds the Sunshine bundle for the target architecture and the universal Moonlight bundle, and signs the result ad hoc. Use `ECLIPSE_MOONLIGHT_CACHE_DIR` or `ECLIPSE_SUNSHINE_CACHE_DIR` to reuse verified downloads. Disk images are written to `dist/` and the Moonlight source archive is copied to `dist/sources/`.
+
+Run the Desktop checks workflow manually to build both disk images on GitHub Actions and download them as workflow artifacts.

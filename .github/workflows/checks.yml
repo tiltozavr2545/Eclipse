@@ -12,7 +12,7 @@ jobs:
   check:
     strategy:
       matrix:
-        os: [windows-latest, macos-15-intel]
+        os: [windows-latest, macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -24,7 +24,7 @@ jobs:
       - name: Check macOS launcher
         if: runner.os == 'macOS'
         run: |
-          xcrun swiftc -target x86_64-apple-macos12.0 -o "$RUNNER_TEMP/Eclipse" macos/Eclipse.swift
+          xcrun swiftc -target "$(uname -m)-apple-macos14.2" -o "$RUNNER_TEMP/Eclipse" macos/Eclipse.swift
           "$RUNNER_TEMP/Eclipse" --self-test
       - name: Check packaging script syntax
         shell: bash
@@ -32,3 +32,15 @@ jobs:
           for script in scripts/*.sh; do
             bash -n "$script"
           done
+      - name: Package macOS installer
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        run: bash scripts/package-macos.sh
+      - name: Upload macOS installer
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: eclipse-${{ matrix.os }}
+          path: |
+            dist/Eclipse-macOS-*.dmg
+            dist/sources/MoonlightSrc-*.tar.gz
+          if-no-files-found: error

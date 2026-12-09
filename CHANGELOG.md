@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Raised the macOS minimum to 14.2 and added separate Intel and Apple Silicon DMGs with Moonlight 6.2.0 and Sunshine 2026.914.233613.
+
 - Consolidated distribution into one Windows x64 installer and one Intel macOS DMG. Both ship hosting and viewing.
 - Moved the shared direct tunnel and session helper into the root Go module and aligned stream options across both launchers.
 

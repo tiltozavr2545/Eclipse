@@ -1,45 +1,53 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 
 app="${1:?Eclipse.app path required}"
-stage="${2:?Sunshine build directory required}"
-upstream="$app/Contents/Helpers/Sunshine.app"
-binary="$upstream/Contents/MacOS/sunshine"
-resources="$upstream/Contents/Resources"
-mkdir -p "$(dirname "$binary")" "$resources"
+arch="${2:?Mac architecture required}"
+base=https://github.com/SunshineStream/Sunshine/releases/download/v2026.914.233613
+case "$arch" in
+  x86_64) digest=764b11674babac0cd838c2883359207a481c462f355ccbfd1ec91f6d44672101 ;;
+  arm64) digest=795f03a389c5726f9a7b15f501dc1ddf204b442cae565859ac83aae027a9e07c ;;
+  *) echo "Unsupported Mac architecture: $arch" >&2; exit 1 ;;
+esac
 
-test -x "$stage/sunshine"
-test -s "$stage/assets/apps.json"
-test -s "$stage/assets/web/index.html"
-lipo "$stage/sunshine" -verify_arch x86_64
-test "$(otool -arch x86_64 -l "$stage/sunshine" | awk '$1 == "minos" {print $2}')" = "12.0"
-otool -arch x86_64 -L "$stage/sunshine" | awk '
-  NR > 1 && $1 !~ /^\/(System\/Library|usr\/lib)\// {
-    print "External dependency: " $1 > "/dev/stderr"
-    incompatible = 1
-  }
-  END { exit incompatible }
-'
+work="$(mktemp -d)"
+mount="$work/mount"
+mounted=false
+cleanup() {
+  if "$mounted"; then
+    hdiutil detach "$mount" -quiet || return
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
 
-ditto "$stage/sunshine" "$binary"
-ditto "$stage/assets" "$resources/assets"
-cat > "$upstream/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key><string>Eclipse Sunshine</string>
-  <key>CFBundleDisplayName</key><string>Eclipse Sunshine</string>
-  <key>CFBundleIdentifier</key><string>com.tiltozavr2545.eclipse.sunshine</string>
-  <key>CFBundleExecutable</key><string>sunshine</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>0.23.1</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
-  <key>NSMicrophoneUsageDescription</key><string>Sunshine uses the selected audio input when you host a stream.</string>
-</dict>
-</plist>
-PLIST
-test -s "$stage/Sunshine-LICENSE"
-cp "$stage/Sunshine-LICENSE" "$resources/LICENSE"
-codesign --force --sign - --timestamp=none "$upstream"
-codesign --verify --deep --strict "$upstream"
+fetch() {
+  local name="$1" digest="$2" url="$3" cache="${ECLIPSE_SUNSHINE_CACHE_DIR:-}"
+  if [[ -n "$cache" && -f "$cache/$name" ]]; then
+    cp "$cache/$name" "$work/$name"
+  else
+    curl -fsSL --retry 3 "$url" -o "$work/$name"
+  fi
+  printf '%s  %s\n' "$digest" "$work/$name" | shasum -a 256 -c
+}
+
+dmg="Sunshine-macOS-$arch.dmg"
+fetch "$dmg" "$digest" "$base/$dmg"
+fetch Sunshine-LICENSE 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986 \
+  https://raw.githubusercontent.com/SunshineStream/Sunshine/v2026.914.233613/LICENSE
+mkdir -p "$mount" "$app/Contents/Helpers" "$app/Contents/Resources"
+hdiutil attach "$work/$dmg" -readonly -nobrowse -mountpoint "$mount" -quiet
+mounted=true
+sunshine="$mount/Sunshine.app"
+binary="$sunshine/Contents/MacOS/Sunshine"
+test -x "$binary"
+test -s "$sunshine/Contents/Resources/assets/apps.json"
+lipo "$binary" -verify_arch "$arch"
+test "$(otool -arch "$arch" -l "$binary" | awk '$1 == "minos" {print $2}')" = "14.2"
+bundle="$app/Contents/Helpers/Sunshine.app"
+ditto "$sunshine" "$bundle"
+# The release checksum authenticates the copied bundle before local signing.
+codesign --force --deep --sign - --timestamp=none --preserve-metadata=entitlements "$bundle"
+codesign --verify --deep --strict "$bundle"
+cp "$work/Sunshine-LICENSE" "$app/Contents/Resources/Sunshine-LICENSE.txt"

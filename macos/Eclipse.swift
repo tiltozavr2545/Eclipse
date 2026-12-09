@@ -184,7 +184,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let hostBtn = NSButton(title: "Запустить Sunshine", target: self, action: #selector(startHost(_:)))
         hostBtn.bezelStyle = .rounded
         hostBtn.isHidden = !FileManager.default.isExecutableFile(
-            atPath: Self.sunshineRuntime.appendingPathComponent("sunshine").path)
+            atPath: Self.sunshineRuntime.appendingPathComponent("Sunshine").path)
 
         let createBtn = NSButton(title: "Создать приглашение", target: self, action: #selector(createInvite(_:)))
         createBtn.bezelStyle = .rounded
@@ -408,7 +408,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func prepareSunshine() throws -> (executable: URL, config: URL, directory: URL, environment: [String: String]) {
         let runtime = Self.sunshineRuntime
-        let sunshine = runtime.appendingPathComponent("sunshine")
+        let sunshine = runtime.appendingPathComponent("Sunshine")
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: sunshine.path) else {
             throw CocoaError(.fileNoSuchFile)

@@ -1,6 +1,6 @@
 # Project brief
 
-Eclipse packages Sunshine, Moonlight, and AmneziaWG into one application per platform. Windows x64 and Intel macOS 12 are targets for both hosting and joining a stream. The first release serves one host and one guest. Usability across Russian providers is a test objective. Direct connectivity depends on the participants' networks.
+Eclipse packages Sunshine, Moonlight, and AmneziaWG into one application per supported architecture on each platform. Windows x64 and macOS 14.2 or later on Intel and Apple Silicon are targets for both hosting and joining a stream. The first release serves one host and one guest. Usability across Russian providers is a test objective. Direct connectivity depends on the participants' networks.
 
 ## Session flow
 
