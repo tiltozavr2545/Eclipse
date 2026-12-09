@@ -1,6 +1,27 @@
 import Cocoa
 import Darwin
 
+// MARK: - Theme
+
+private enum Palette {
+    // Dark blue graphite canvas, slate surfaces, cool periwinkle accent.
+    static let canvas = NSColor(srgbRed: 0x12 / 255.0, green: 0x19 / 255.0, blue: 0x23 / 255.0, alpha: 1)
+    static let surface = NSColor(srgbRed: 0x1B / 255.0, green: 0x26 / 255.0, blue: 0x35 / 255.0, alpha: 1)
+    static let accent = NSColor(srgbRed: 0xB4 / 255.0, green: 0xBF / 255.0, blue: 0xFF / 255.0, alpha: 1)
+}
+
+private enum Page: Int, CaseIterable {
+    case home, manual, settings
+
+    var title: String {
+        switch self {
+        case .home: return "Главная"
+        case .manual: return "Ручное подключение"
+        case .settings: return "Настройки"
+        }
+    }
+}
+
 // MARK: - Helpers
 
 func validateIPv4(_ s: String) -> Bool {
@@ -71,20 +92,28 @@ private func streamingDataDirectory() throws -> URL {
 class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow!
 
-    var hostField: NSTextField!
     var resPopup: NSPopUpButton!
     var fpsPopup: NSPopUpButton!
     var bwPopup: NSPopUpButton!
     var appField: NSTextField!
+    var hostField: NSTextField!
     var statusLabel: NSTextField!
     var process: Process?
     private static let sunshineRuntime = Bundle.main.bundleURL
         .appendingPathComponent("Contents/Helpers/Sunshine.app/Contents/MacOS", isDirectory: true)
+    private var sunshineAvailable: Bool {
+        FileManager.default.isExecutableFile(
+            atPath: Self.sunshineRuntime.appendingPathComponent("Sunshine").path)
+    }
     private var invitationTask: Process?
 
     private var hostedInvitation: Process?
     private var hostedInvitationInput: FileHandle?
     private var hostedInvitationDetails: String?
+
+    private var activePage: Page = .home
+    private var sideButtons: [NSButton] = []
+    private var pageViews: [Page: NSView] = [:]
 
     private func configureMenu() {
         let main = NSMenu()
@@ -120,135 +149,289 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func buildWindow() -> NSWindow {
         let style: NSWindow.StyleMask = [.titled, .closable]
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 430),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 410),
                          styleMask: style, backing: .buffered, defer: false)
         w.title = "Eclipse"
         w.appearance = NSAppearance(named: .darkAqua)
         w.isReleasedWhenClosed = false
+        w.backgroundColor = Palette.canvas
 
         guard let content = w.contentView else { w.center(); return w }
+        content.wantsLayer = true
+        content.layer?.backgroundColor = Palette.canvas.cgColor
 
-        // Row 0 — host label + field
-        let hostLabel = makeLabel("Хост (IPv4)")
-        hostField = makeField(placeholder: "192.168.1.1")
-        let hostRow = makeRow(hostLabel, hostField)
+        let sidebar = NSView()
+        sidebar.wantsLayer = true
+        sidebar.layer?.backgroundColor = Palette.surface.cgColor
 
-        // Row 1 — resolution label + popup
-        let resLabel = makeLabel("Разрешение")
-        resPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-        resPopup.addItems(withTitles: ["1280x720", "1920x1080", "2560x1440", "3840x2160"])
-        resPopup.selectItem(withTitle: "1920x1080")
-        resPopup.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let resRow = makeRow(resLabel, resPopup)
+        buildSettingsControls()
+        pageViews = [.home: buildHomePage(), .manual: buildManualPage(),
+                     .settings: buildSettingsPage()]
 
-        // Row 2 — fps label + popup
-        let fpsLabel = makeLabel("Частота кадров")
-        fpsPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-        fpsPopup.addItems(withTitles: ["30", "60", "120"])
-        fpsPopup.selectItem(withTitle: "60")
-        fpsPopup.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let fpsRow = makeRow(fpsLabel, fpsPopup)
+        let wordmark = makeHeading("Eclipse")
+        wordmark.textColor = Palette.accent
+        sideButtons = Page.allCases.map(makeSideButton)
+        let navigation = NSStackView(views: [wordmark] + sideButtons)
+        navigation.orientation = .vertical
+        navigation.alignment = .leading
+        navigation.spacing = 6
+        navigation.setCustomSpacing(30, after: wordmark)
+        navigation.translatesAutoresizingMaskIntoConstraints = false
+        sidebar.addSubview(navigation)
 
-        // Row 3 — bandwidth label + popup
-        let bwLabel = makeLabel("Битрейт (Мбит/с)")
-        bwPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-        bwPopup.addItems(withTitles: ["Авто", "5", "10", "20", "40", "60", "80"])
-        bwPopup.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let bwRow = makeRow(bwLabel, bwPopup)
-
-        // Row 4 — app name label + field
-        let appLabel = makeLabel("Приложение")
-        appField = makeField(text: "Desktop")
-        let appRow = makeRow(appLabel, appField)
-
-        // Row 5 — buttons
-        let connectBtn = NSButton(title: "Подключить", target: self, action: #selector(startButton(_:)))
-        connectBtn.bezelStyle = .rounded
-        connectBtn.keyEquivalent = "\r"
-
-        let pairBtn = NSButton(title: "Сопряжение", target: self, action: #selector(pairButton(_:)))
-        pairBtn.bezelStyle = .rounded
-
-        let stopBtn = NSButton(title: "Остановить", target: self, action: #selector(stopButton(_:)))
-        stopBtn.bezelStyle = .rounded
-        stopBtn.keyEquivalent = "\u{1b}"
-
-        let btnRow = NSStackView(views: [connectBtn, pairBtn, stopBtn])
-        btnRow.orientation = .horizontal
-        btnRow.spacing = 8
-        btnRow.distribution = .fillEqually
-
-        let inviteBtn = NSButton(title: "Ввести код приглашения", target: self, action: #selector(resolveInvite(_:)))
-        inviteBtn.bezelStyle = .rounded
-
-        let hostBtn = NSButton(title: "Запустить Sunshine", target: self, action: #selector(startHost(_:)))
-        hostBtn.bezelStyle = .rounded
-        hostBtn.isHidden = !FileManager.default.isExecutableFile(
-            atPath: Self.sunshineRuntime.appendingPathComponent("Sunshine").path)
-
-        let createBtn = NSButton(title: "Создать приглашение", target: self, action: #selector(createInvite(_:)))
-        createBtn.bezelStyle = .rounded
-        createBtn.isHidden = hostBtn.isHidden
-        let hostActions = NSStackView(views: [hostBtn, createBtn])
-        hostActions.orientation = .horizontal
-        hostActions.distribution = .fillEqually
-        hostActions.isHidden = hostBtn.isHidden
-
-        // Row 6 — status
-        statusLabel = NSTextField(wrappingLabelWithString: "")
-        statusLabel.isEditable = false
-        statusLabel.isBordered = false
-        statusLabel.drawsBackground = false
-        statusLabel.textColor = .secondaryLabelColor
-
-        // Row 7 — tunnel hint
-        let hint = NSTextField(wrappingLabelWithString: "Создай приглашение для трансляции или вставь полученный код.")
-        hint.isEditable = false
-        hint.isBordered = false
-        hint.drawsBackground = false
-        hint.textColor = .tertiaryLabelColor
-        hint.font = NSFont.systemFont(ofSize: 11)
-
-        // Assemble stack
-        let stack = NSStackView(views: [hostActions, inviteBtn, resRow, fpsRow, bwRow, appRow, hostRow, btnRow, statusLabel, hint])
-        stack.orientation = .vertical
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(stack)
-
-        if let cv = w.contentView {
+        statusLabel = makeHint("Готово к подключению")
+        statusLabel.maximumNumberOfLines = 3
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let stopButton = makeButton("Остановить", action: #selector(stopButton(_:)), keyEquivalent: "\u{1b}")
+        let footer = NSView()
+        let footerControls: [NSView] = [statusLabel, stopButton]
+        for control in footerControls {
+            control.translatesAutoresizingMaskIntoConstraints = false
+            footer.addSubview(control)
+        }
+        let divider = makeSeparator()
+        for view in [sidebar, divider, footer] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            sidebar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            sidebar.topAnchor.constraint(equalTo: content.topAnchor),
+            sidebar.bottomAnchor.constraint(equalTo: divider.topAnchor),
+            sidebar.widthAnchor.constraint(equalToConstant: 188),
+            navigation.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 16),
+            navigation.trailingAnchor.constraint(lessThanOrEqualTo: sidebar.trailingAnchor, constant: -12),
+            navigation.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 27),
+            divider.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            divider.bottomAnchor.constraint(equalTo: footer.topAnchor),
+            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            footer.heightAnchor.constraint(equalToConstant: 58),
+            statusLabel.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 20),
+            statusLabel.trailingAnchor.constraint(equalTo: stopButton.leadingAnchor, constant: -20),
+            statusLabel.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            stopButton.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -20),
+            stopButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor)
+        ])
+        for page in Page.allCases {
+            guard let view = pageViews[page] else { continue }
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
             NSLayoutConstraint.activate([
-                stack.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
-                stack.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
-                stack.topAnchor.constraint(equalTo: cv.topAnchor),
-                stack.bottomAnchor.constraint(equalTo: cv.bottomAnchor)
+                view.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+                view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                view.topAnchor.constraint(equalTo: content.topAnchor),
+                view.bottomAnchor.constraint(equalTo: divider.topAnchor)
             ])
         }
 
+        showPage(.home)
         w.center()
         return w
     }
 
-    private func makeLabel(_ text: String) -> NSTextField {
-        let l = NSTextField(labelWithString: text)
-        l.setContentHuggingPriority(.required, for: .horizontal)
-        return l
+    // MARK: Sidebar
+
+    private func makeSideButton(_ page: Page) -> NSButton {
+        let button = NSButton(title: page.title, target: self, action: #selector(sideChanged(_:)))
+        button.isBordered = false
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 6
+        button.widthAnchor.constraint(equalToConstant: 156).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        button.tag = page.rawValue
+        button.font = NSFont.systemFont(ofSize: 13)
+        return button
     }
 
-    private func makeField(placeholder: String? = nil, text: String? = nil) -> NSTextField {
-        let f = NSTextField(string: text ?? "")
+    @objc private func sideChanged(_ sender: NSButton) {
+        guard let page = Page(rawValue: sender.tag) else { return }
+        showPage(page)
+    }
+
+    private func showPage(_ page: Page) {
+        activePage = page
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .left
+        paragraph.firstLineHeadIndent = 12
+        for button in sideButtons {
+            let selected = button.tag == page.rawValue
+            button.layer?.backgroundColor = selected ? Palette.accent.withAlphaComponent(0.16).cgColor : nil
+            button.attributedTitle = NSAttributedString(string: button.title, attributes: [
+                .foregroundColor: selected ? Palette.accent : NSColor.secondaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 13, weight: selected ? .semibold : .regular),
+                .paragraphStyle: paragraph
+            ])
+            button.setAccessibilityValue(selected ? 1 : 0)
+        }
+        for (key, view) in pageViews { view.isHidden = key != page }
+        window?.recalculateKeyViewLoop()
+    }
+
+    // MARK: Building blocks
+
+    private func makeHeading(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = NSFont.systemFont(ofSize: 24, weight: .semibold)
+        label.textColor = .labelColor
+        label.alignment = .left
+        return label
+    }
+
+    private func makeHint(_ text: String) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.textColor = .secondaryLabelColor
+        label.font = NSFont.systemFont(ofSize: 12)
+        label.alignment = .left
+        return label
+    }
+
+    private func makeButton(_ title: String, action: Selector, keyEquivalent: String = "") -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.bezelStyle = .rounded
+        button.keyEquivalent = keyEquivalent
+        return button
+    }
+
+    private func makeSeparator() -> NSBox {
+        let box = NSBox(frame: .zero)
+        box.boxType = .separator
+        return box
+    }
+
+    private func makeField(placeholder: String, text: String = "") -> NSTextField {
+        let f = NSTextField(string: text)
         f.placeholderString = placeholder
+        f.textColor = .labelColor
+        f.font = NSFont.systemFont(ofSize: 13)
+        f.alignment = .left
         f.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return f
     }
 
-    private func makeRow(_ label: NSTextField, _ control: NSView) -> NSStackView {
-        let row = NSStackView(views: [label, control])
+    private func makeRow(_ label: String, _ control: NSView) -> NSView {
+        let nameLabel = NSTextField(labelWithString: label)
+        nameLabel.font = NSFont.systemFont(ofSize: 12)
+        nameLabel.textColor = .secondaryLabelColor
+        nameLabel.alignment = .left
+        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
+        nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let row = NSStackView(views: [nameLabel, control])
         row.orientation = .horizontal
-        row.spacing = 6
-        row.distribution = .fill
+        nameLabel.widthAnchor.constraint(equalToConstant: 142).isActive = true
+        control.setAccessibilityLabel(label)
+        row.spacing = 10
         return row
+    }
+
+    // MARK: Home page
+
+    private func buildHomePage() -> NSView {
+        let create = makeButton("Создать приглашение", action: #selector(createInvite(_:)))
+        create.contentTintColor = Palette.accent
+        create.isEnabled = sunshineAvailable
+        let hostHint = sunshineAvailable
+            ? "Отправь приглашение гостю, чтобы показать экран этого компьютера."
+            : "Для трансляции нужен Sunshine из установочного пакета Eclipse."
+        let join = makeButton("Ввести код приглашения", action: #selector(resolveInvite(_:)))
+
+        return makePage([
+            makeHeading("Трансляция"),
+            makeInvitationPanel("Показать свой экран", hint: hostHint, button: create),
+            makeInvitationPanel("Подключиться к другому компьютеру",
+                                hint: "Вставь код, полученный от хоста.", button: join)
+        ])
+    }
+
+    private func makeInvitationPanel(_ title: String, hint: String, button: NSButton) -> NSView {
+        let heading = NSTextField(labelWithString: title)
+        heading.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        let panel = NSStackView(views: [heading, makeHint(hint), button])
+        panel.orientation = .vertical
+        panel.alignment = .leading
+        panel.spacing = 8
+        panel.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        panel.wantsLayer = true
+        panel.layer?.backgroundColor = Palette.surface.cgColor
+        panel.layer?.cornerRadius = 10
+        return panel
+    }
+
+    private func makePage(_ views: [NSView]) -> NSView {
+        let page = NSView()
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 16
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        page.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 28),
+            stack.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -28),
+            stack.topAnchor.constraint(equalTo: page.topAnchor, constant: 26)
+        ])
+        for view in views {
+            view.widthAnchor.constraint(equalTo: page.widthAnchor, constant: -56).isActive = true
+        }
+        return page
+    }
+
+    // MARK: Manual page
+
+    private func buildManualPage() -> NSView {
+        hostField = makeField(placeholder: "192.168.1.1")
+        hostField.target = self
+        hostField.action = #selector(connectFromManual(_:))
+        let connect = makeButton("Подключить", action: #selector(connectFromManual(_:)), keyEquivalent: "\r")
+        let pair = makeButton("Сопряжение", action: #selector(pairButton(_:)))
+        let sunshine = makeButton("Запустить Sunshine", action: #selector(startHost(_:)))
+        sunshine.isHidden = !sunshineAvailable
+        let actions = NSStackView(views: [connect, pair, sunshine, NSView()])
+        actions.spacing = 8
+
+        return makePage([
+            makeHeading("Ручное подключение"),
+            makeHint("Укажи адрес компьютера в локальной сети или существующем туннеле."),
+            makeRow("Хост (IPv4)", hostField),
+            actions
+        ])
+    }
+
+    // Return in the IPv4 field connects, but only while the manual page is visible.
+    @objc private func connectFromManual(_ sender: Any?) {
+        guard activePage == .manual else { return }
+        startButton(sender)
+    }
+
+    // MARK: Settings page
+
+    private func buildSettingsControls() {
+        resPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        resPopup.addItems(withTitles: ["1280x720", "1920x1080", "2560x1440", "3840x2160"])
+        resPopup.selectItem(withTitle: "1920x1080")
+
+        fpsPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        fpsPopup.addItems(withTitles: ["30", "60", "120"])
+        fpsPopup.selectItem(withTitle: "60")
+
+        bwPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        bwPopup.addItems(withTitles: ["Авто", "5", "10", "20", "40", "60", "80"])
+
+        appField = makeField(placeholder: "", text: "Desktop")
+    }
+
+    private func buildSettingsPage() -> NSView {
+        makePage([
+            makeHeading("Настройки"),
+            makeHint("Параметры применяются при следующем подключении."),
+            makeRow("Разрешение", resPopup),
+            makeRow("Частота кадров", fpsPopup),
+            makeRow("Битрейт (Мбит/с)", bwPopup),
+            makeRow("Приложение", appField)
+        ])
     }
 
     // MARK: State
@@ -321,6 +504,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.invitationTask = nil
                 if task.terminationStatus == 0 && validateIPv4(host) {
                     self.hostField.stringValue = host
+                    // The legacy invitation resolves to an IPv4 address: show the manual page.
+                    self.showPage(.manual)
                     self.setStatus("Приглашение принято. Выполни сопряжение при первом входе, затем подключись.")
                 } else {
                     self.setStatus("Не удалось принять приглашение. Проверь сервер и запроси новый код.")

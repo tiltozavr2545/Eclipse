@@ -1,12 +1,22 @@
 # Eclipse for macOS
 
-Eclipse requires macOS 14.2 or later. Use `Eclipse-macOS-x64.dmg` on Intel or `Eclipse-macOS-arm64.dmg` on Apple Silicon. Both include Moonlight 6.2.0, Sunshine 2026.914.233613, and the AmneziaWG daemon. The AppKit interface can start the host, create a local invitation, accept an invitation, and run Moonlight. Drag Eclipse into Applications and launch it from there. For an existing LAN or manual tunnel, use the IPv4 field and the manual pairing and playback actions.
+Eclipse requires macOS 14.2 or later. Use `Eclipse-macOS-x64.dmg` on Intel or `Eclipse-macOS-arm64.dmg` on Apple Silicon. Both include Moonlight 6.2.0, Sunshine 2026.914.233613, and the AmneziaWG daemon. Drag Eclipse into Applications and launch it from there.
+
+## Find your way around
+
+| Page | Actions |
+| --- | --- |
+| **Главная** | Create an invitation to share your screen or enter a code from a host. |
+| **Ручное подключение** | Pair or stream using the host's IPv4 address over an existing LAN or tunnel. Use **Запустить Sunshine** to start the bundled host manually. |
+| **Настройки** | Choose the resolution, frame rate, bitrate, and Sunshine app for your next connection. Choices stay in effect while Eclipse is open. The default profile is 1920×1080 at 60 FPS, automatic bitrate, and Desktop. |
+
+The status and **Остановить** action are available on every page.
 
 ## Test a stream
 
 1. On the host choose **Создать приглашение**. Eclipse starts its bundled Sunshine and opens the direct listener. Grant macOS capture and accessibility permissions if prompted.
 2. Copy the full invitation beginning with `eclipse1:` and share it with the guest.
-3. On the guest choose **Ввести код приглашения** and paste the full code. Select the first-pairing option if Moonlight has never paired with this host. Confirm pairing completion in Moonlight when prompted. Eclipse starts the stream using the resolution, frame rate, bitrate, and app selected in the main window.
+3. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная** and paste the full code. Select the first-pairing option if Moonlight has never paired with this host. Confirm pairing completion in Moonlight when prompted.
 
 The host needs a reachable incoming UDP path. The [connection details](operations.md#use-direct-invitations) describe router support, IPv6 and CGNAT.
 
