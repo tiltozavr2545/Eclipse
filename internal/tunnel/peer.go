@@ -18,15 +18,13 @@ const (
 	StreamPacketSize = 1088
 )
 
-// StartPeer brings up a WireGuard session for local over socket toward remote,
-// returning the attached netstack and a cleanup func. listen_port is never set.
-func StartPeer(socket *net.UDPConn, local, remote netip.Addr, key *ecdh.PrivateKey, remoteKey, secret [32]byte, endpoint netip.AddrPort) (*netstack.Net, func(), error) {
+// startPeer brings up a WireGuard session using the selected socket.
+func startPeer(socket *net.UDPConn, local, remote netip.Addr, key *ecdh.PrivateKey, remoteKey, secret [32]byte, endpoint netip.AddrPort, host bool) (*netstack.Net, *device.Device, error) {
 	if socket == nil {
 		return nil, nil, fmt.Errorf("tunnel: missing UDP socket")
 	}
-	cleanup := func() { _ = socket.Close() }
-	fail := func(err error) (*netstack.Net, func(), error) {
-		cleanup()
+	fail := func(err error) (*netstack.Net, *device.Device, error) {
+		_ = socket.Close()
 		return nil, nil, err
 	}
 	if !local.Is4() || !remote.Is4() || !endpoint.IsValid() || endpoint.Port() == 0 {
@@ -41,8 +39,11 @@ func StartPeer(socket *net.UDPConn, local, remote netip.Addr, key *ecdh.PrivateK
 		return fail(fmt.Errorf("create netstack tun: %w", err))
 	}
 	dev := device.NewDevice(tun, NewDirectBind(socket), device.NewLogger(device.LogLevelSilent, ""))
-	cfg := fmt.Sprintf("private_key=%x\npublic_key=%x\npreshared_key=%x\nallowed_ip=%s/32\nendpoint=%s\npersistent_keepalive_interval=2\n",
+	cfg := fmt.Sprintf("private_key=%x\npublic_key=%x\npreshared_key=%x\nallowed_ip=%s/32\nendpoint=%s\n",
 		key.Bytes(), remoteKey, secret, remote, endpoint)
+	if !host {
+		cfg += "persistent_keepalive_interval=2\n"
+	}
 	if err := dev.IpcSet(cfg); err != nil {
 		dev.Close()
 		return fail(fmt.Errorf("ipc set peer config: %w", err))
@@ -51,6 +52,5 @@ func StartPeer(socket *net.UDPConn, local, remote netip.Addr, key *ecdh.PrivateK
 		dev.Close()
 		return fail(fmt.Errorf("bring up device: %w", err))
 	}
-	cleanup = func() { dev.Close(); _ = socket.Close() }
-	return stack, cleanup, nil
+	return stack, dev, nil
 }

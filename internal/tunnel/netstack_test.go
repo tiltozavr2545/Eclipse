@@ -18,10 +18,21 @@ type testPeer struct {
 
 func openTestTunnel(t *testing.T) (testPeer, testPeer) {
 	t.Helper()
-	hostSocket := newLoopbackUDPConn(t)
-	guestSocket := newLoopbackUDPConn(t)
+	return openTestInvitation(t, newLoopbackUDPConn(t), false)
+}
+
+func openTestInvitation(t *testing.T, hostSocket *net.UDPConn, multiple bool) (testPeer, testPeer) {
+	t.Helper()
 	endpoint := hostSocket.LocalAddr().(*net.UDPAddr).AddrPort()
-	line, key, invitation, err := NewInvitation(endpoint)
+	host := &HostListeners{paths: []hostPath{{socket: hostSocket, endpoint: endpoint}}}
+	t.Cleanup(host.Close)
+	if multiple {
+		unreachable := newLoopbackUDPConn(t)
+		// The first advertised address accepts UDP at the OS but never replies.
+		other := newLoopbackUDPConn(t)
+		host.paths = append([]hostPath{{socket: other, endpoint: unreachable.LocalAddr().(*net.UDPAddr).AddrPort()}}, host.paths...)
+	}
+	line, key, invitation, err := host.NewInvitation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +40,12 @@ func openTestTunnel(t *testing.T) (testPeer, testPeer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := guestSocket.WriteToUDPAddrPort(make([]byte, joinSize), endpoint); err != nil {
+	invalid, err := listenGuest(endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = invalid.Close() })
+	if _, err := invalid.WriteToUDPAddrPort(make([]byte, joinSize), endpoint); err != nil {
 		t.Fatal(err)
 	}
 
@@ -42,10 +58,10 @@ func openTestTunnel(t *testing.T) (testPeer, testPeer) {
 	}
 	hostReady := make(chan directPeer, 1)
 	go func() {
-		stack, stop, err := AcceptInvitation(ctx, hostSocket, key, invitation)
+		stack, stop, err := host.Accept(ctx, key, invitation)
 		hostReady <- directPeer{stack, stop, err}
 	}()
-	guestStack, stopGuest, guestErr := JoinInvitation(ctx, guestSocket, code)
+	guestStack, stopGuest, guestErr := JoinInvitation(ctx, code)
 	hostPeer := <-hostReady
 	if hostPeer.stop != nil {
 		t.Cleanup(hostPeer.stop)
@@ -56,6 +72,9 @@ func openTestTunnel(t *testing.T) (testPeer, testPeer) {
 	if guestErr != nil || hostPeer.err != nil {
 		t.Fatalf("direct connection: host %v, guest %v", hostPeer.err, guestErr)
 	}
+	if multiple && host.paths[0].socket != nil {
+		t.Fatal("unused host socket is still open")
+	}
 	return testPeer{vHostAddr, hostPeer.stack}, testPeer{vGuestAddr, guestStack}
 }
 
@@ -63,6 +82,22 @@ func TestUserspaceTunnel(t *testing.T) {
 	alice, bob := openTestTunnel(t)
 	t.Run("TCP", func(t *testing.T) { testTCP(t, alice, bob) })
 	t.Run("UDP", func(t *testing.T) { testUDP(t, alice, bob) })
+}
+
+func TestInvitationFallsBackToReachableEndpoint(t *testing.T) {
+	t.Run("IPv4", func(t *testing.T) {
+		host, guest := openTestInvitation(t, newLoopbackUDPConn(t), true)
+		testUDP(t, host, guest)
+	})
+	t.Run("IPv6", func(t *testing.T) {
+		socket, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6loopback})
+		if err != nil {
+			t.Skipf("IPv6 loopback unavailable: %v", err)
+		}
+		t.Cleanup(func() { _ = socket.Close() })
+		host, guest := openTestInvitation(t, socket, true)
+		testUDP(t, host, guest)
+	})
 }
 
 func testTCP(t *testing.T, alice, bob testPeer) {

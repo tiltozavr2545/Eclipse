@@ -10,7 +10,7 @@ Eclipse streams a game or desktop directly between Windows and macOS. The host s
 | macOS 14.2+ (Intel) | `dist/Eclipse-macOS-x64.dmg` | [macOS](docs/macos-client.md) |
 | macOS 14.2+ (Apple Silicon) | `dist/Eclipse-macOS-arm64.dmg` | [macOS](docs/macos-client.md) |
 
-Both desktop apps have dedicated pages for invitations, manual IPv4 connections, and stream settings. All packages include the host and guest components. An Eclipse session uses only the two desktop clients. Internet invitations require a reachable UDP endpoint on the host. A public address or a compatible UPnP router can provide one automatically. See [direct invitations](docs/operations.md#use-self-contained-direct-invitations).
+Both desktop apps have dedicated pages for invitations, manual IPv4 connections, and stream settings. All packages include the host and guest components. An Eclipse session uses only the two desktop clients. Internet invitations can carry several UDP endpoints. The host can obtain them from public interfaces or automatically ask compatible gateways to map a port over PCP, NAT-PMP, or UPnP. See [direct invitations](docs/operations.md#use-self-contained-direct-invitations).
 
 Eclipse's bundled Sunshine uses base port `24060`. For manual connections to bundled Sunshine, enter the host's address as `IPv4:24060`.
 

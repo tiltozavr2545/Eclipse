@@ -45,7 +45,7 @@ Compare the reported source address and interface to the guest's tunnel configur
 
 ## Validate direct connectivity
 
-Repeat on separate home networks with public IPv4, UPnP-mapped IPv4 and IPv6. Include a mobile CGNAT case without a usable host endpoint, blocked UDP, a brief disconnection, and an endpoint change. Verify with a local capture that media and input remain on the peer path. Check that timelines distinguish host endpoint selection, the tunnel handshake, pairing, playback, and cleanup. Publish sanitized results with component builds and observed outcomes.
+Repeat on separate home networks with public IPv4, PCP, NAT-PMP, UPnP and IPv6. Confirm that a single invitation can connect when one of the advertised addresses is filtered. Include a mobile CGNAT case without a usable host endpoint, blocked UDP, a brief disconnection, and an endpoint change. Verify with a local capture that media and input remain on the peer path. Check that timelines distinguish host endpoint selection, the tunnel handshake, pairing, playback, and cleanup. Publish sanitized results with component builds and observed outcomes.
 
 On exit, verify that session-owned processes and tunnel configuration are removed and ordinary internet access works. Repeat after interruption and restart.
 
@@ -66,12 +66,12 @@ A candidate publication replaces the publisher’s previous list. Start at gener
 
 ## Use self-contained direct invitations
 
-The host application opens an embedded UDP listener and starts its bundled Sunshine. It selects a public interface address or obtains a temporary UDP forwarding rule from a local UPnP gateway whose WAN IPv4 address is public. The invitation includes that endpoint, an ephemeral host public key, and a random authorization secret. Share the code with the intended guest only. It expires after five minutes and admits one guest. The initial authenticated UDP message and AmneziaWG use the same host port.
+The host application opens embedded UDP listeners and starts its bundled Sunshine. It collects public interface addresses and can obtain a temporary UDP port mapping through PCP, NAT-PMP, or UPnP. The invitation includes those addresses and ports, an ephemeral host public key and a random authorization secret. Share the code with the intended guest only. It expires after five minutes and admits one guest. The guest checks all advertised paths and runs AmneziaWG over the selected socket.
 
 On the host, create an invitation. On the guest, paste the complete code. For a new Sunshine host, select first-time pairing and confirm completion in Moonlight. The bundled Sunshine receives the pairing PIN automatically. Eclipse starts the selected stream after closing the pairing window. On later visits, leave first-time pairing off.
 
-The embedded listener exchanges keys with the guest and requires a working incoming UDP path on the host. A public IPv6 address may still need an inbound firewall rule and an IPv6-capable guest. If CGNAT or a firewall leaves the host with no reachable UDP endpoint, the direct invitation cannot connect. For an existing manual forwarding rule, use `eclipse-direct -host -endpoint public-ip:port` after launching Sunshine. Keep the helper terminal open for the duration of the session.
+The embedded listener exchanges keys with the guest and requires a working incoming UDP path on the host. A public IPv6 address may still need an inbound firewall rule and an IPv6-capable guest. An IPv4 mapping must reach a public port, which requires upstream support when the gateway itself is behind CGNAT. If no host endpoint is reachable, the direct invitation cannot connect. For an existing manual forwarding rule, use `eclipse-direct -host -endpoint public-ip:port` after launching Sunshine. Keep the helper terminal open for the duration of the session.
 
 Direct invitations start with `eclipse2:` and use GameStream base port `24060`. When running `eclipse-direct -host` with an independently launched Sunshine, configure Sunshine with that base port before creating the invitation.
 
-Regular OS traffic continues to use its existing route and DNS. Only the GameStream ports are bridged over the userspace tunnel. Ordinary application exit releases any UPnP mapping created for the session.
+Regular OS traffic continues to use its existing route and DNS. Only the GameStream ports are bridged over the userspace tunnel. While the session owns a PCP or NAT-PMP mapping, it renews the lease before expiration. Normal cleanup requests deletion of session-owned mappings.

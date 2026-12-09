@@ -15,16 +15,23 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 )
 
-const joinHeader = "EclipseJoin1"
-const joinSize = len(joinHeader) + 32 + sha256.Size
+const (
+	joinHeader     = "EclipseJoin1"
+	pathRequest    = "EclipsePath1"
+	pathResponse   = "EclipsePath2"
+	joinSize       = len(joinHeader) + 32 + sha256.Size
+	invitationWait = 5 * time.Minute
+	pathProbeWait  = 5 * time.Second
+	pathProbeRetry = 200 * time.Millisecond
+)
 
 // NewInvitation creates a one-session host identity and authorization secret.
-func NewInvitation(endpoint netip.AddrPort) (string, *ecdh.PrivateKey, PeerCode, error) {
+func NewInvitation(endpoints ...netip.AddrPort) (string, *ecdh.PrivateKey, PeerCode, error) {
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return "", nil, PeerCode{}, err
 	}
-	code := PeerCode{Endpoint: endpoint, HostKey: [32]byte(key.PublicKey().Bytes())}
+	code := PeerCode{Endpoints: endpoints, HostKey: [32]byte(key.PublicKey().Bytes())}
 	if _, err := rand.Read(code.Secret[:]); err != nil {
 		return "", nil, PeerCode{}, err
 	}
@@ -32,64 +39,76 @@ func NewInvitation(endpoint netip.AddrPort) (string, *ecdh.PrivateKey, PeerCode,
 	return line, key, code, err
 }
 
-func joinPacket(guestKey [32]byte, code PeerCode) []byte {
-	packet := make([]byte, 0, joinSize)
-	packet = append(packet, joinHeader...)
-	packet = append(packet, guestKey[:]...)
-	mac := hmac.New(sha256.New, code.Secret[:])
+func invitationPacket(header string, payload [32]byte, secret [32]byte) []byte {
+	packet := make([]byte, 0, len(header)+len(payload)+sha256.Size)
+	packet = append(packet, header...)
+	packet = append(packet, payload[:]...)
+	mac := hmac.New(sha256.New, secret[:])
 	mac.Write(packet)
 	return mac.Sum(packet)
 }
 
-// AcceptInvitation listens on the advertised socket and accepts one authorized
-// guest. The same socket then carries AmneziaWG to the observed source endpoint.
-func AcceptInvitation(ctx context.Context, socket *net.UDPConn, key *ecdh.PrivateKey, code PeerCode) (*netstack.Net, func(), error) {
-	const wait = 5 * time.Minute
-	deadline := time.Now().Add(wait)
+type guestJoin struct {
+	key      [32]byte
+	endpoint netip.AddrPort
+}
+
+// awaitJoin serves authenticated path probes without claiming the invitation.
+// A guest claims it only after it sends a separate join for the selected path.
+func awaitJoin(ctx context.Context, socket *net.UDPConn, key *ecdh.PrivateKey, code PeerCode) (guestJoin, error) {
+	defer socket.SetDeadline(time.Time{})
 	var packet [joinSize + 1]byte
-	for ctx.Err() == nil && time.Now().Before(deadline) {
-		_ = socket.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	for ctx.Err() == nil {
+		if err := socket.SetDeadline(time.Now().Add(pathProbeRetry)); err != nil {
+			return guestJoin{}, err
+		}
 		n, endpoint, err := socket.ReadFromUDPAddrPort(packet[:])
 		if err != nil {
 			if e, ok := err.(net.Error); ok && e.Timeout() {
 				continue
 			}
-			return nil, nil, err
+			return guestJoin{}, err
 		}
 		if n != joinSize {
 			continue
 		}
-		remoteKey := [32]byte(packet[len(joinHeader) : len(joinHeader)+32])
-		if !hmac.Equal(packet[:n], joinPacket(remoteKey, code)) {
-			continue
+		value := [32]byte(packet[len(joinHeader) : len(joinHeader)+32])
+		switch string(packet[:len(joinHeader)]) {
+		case pathRequest:
+			if hmac.Equal(packet[:n], invitationPacket(pathRequest, value, code.Secret)) {
+				_, _ = socket.WriteToUDPAddrPort(invitationPacket(pathResponse, value, code.Secret), endpoint)
+			}
+		case joinHeader:
+			if !hmac.Equal(packet[:n], invitationPacket(joinHeader, value, code.Secret)) {
+				continue
+			}
+			publicKey, err := ecdh.X25519().NewPublicKey(value[:])
+			if err != nil {
+				continue
+			}
+			if _, err := key.ECDH(publicKey); err == nil {
+				return guestJoin{key: value, endpoint: endpoint}, nil
+			}
 		}
-		publicKey, err := ecdh.X25519().NewPublicKey(remoteKey[:])
-		if err != nil {
-			continue
-		}
-		if _, err := key.ECDH(publicKey); err != nil {
-			continue
-		}
-		if err := socket.SetReadDeadline(time.Time{}); err != nil {
-			return nil, nil, err
-		}
-		return openPeer(ctx, true, key, socket, remoteKey, code.Secret, endpoint)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	return nil, nil, errors.New("invitation expired while waiting for the guest")
+	return guestJoin{}, ctx.Err()
 }
 
-// JoinInvitation sends an authenticated join directly to the host before
-// verifying encrypted traffic on the same socket.
-func JoinInvitation(ctx context.Context, socket *net.UDPConn, code PeerCode) (*netstack.Net, func(), error) {
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+// JoinInvitation checks the advertised paths and starts AmneziaWG over the
+// socket that reached the host.
+func JoinInvitation(ctx context.Context, code PeerCode) (*netstack.Net, func(), error) {
+	socket, endpoint, err := selectGuestPath(ctx, code)
 	if err != nil {
 		return nil, nil, err
 	}
-	packet := joinPacket([32]byte(key.PublicKey().Bytes()), code)
-	if _, err := socket.WriteToUDPAddrPort(packet, code.Endpoint); err != nil {
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		socket.Close()
+		return nil, nil, err
+	}
+	packet := invitationPacket(joinHeader, [32]byte(key.PublicKey().Bytes()), code.Secret)
+	if _, err := socket.WriteToUDPAddrPort(packet, endpoint); err != nil {
+		socket.Close()
 		return nil, nil, fmt.Errorf("send direct invitation: %w", err)
 	}
 	retry, cancel := context.WithCancel(ctx)
@@ -103,7 +122,7 @@ func JoinInvitation(ctx context.Context, socket *net.UDPConn, code PeerCode) (*n
 			case <-retry.Done():
 				return
 			case <-ticker.C:
-				_, _ = socket.WriteToUDPAddrPort(packet, code.Endpoint)
+				_, _ = socket.WriteToUDPAddrPort(packet, endpoint)
 			}
 		}
 	}()
@@ -111,5 +130,84 @@ func JoinInvitation(ctx context.Context, socket *net.UDPConn, code PeerCode) (*n
 		cancel()
 		<-done
 	}()
-	return openPeer(ctx, false, key, socket, code.HostKey, code.Secret, code.Endpoint)
+	return openPeer(ctx, false, key, socket, code.HostKey, code.Secret, endpoint)
+}
+
+func selectGuestPath(ctx context.Context, code PeerCode) (*net.UDPConn, netip.AddrPort, error) {
+	if len(code.Endpoints) == 1 {
+		endpoint := code.Endpoints[0]
+		socket, err := listenGuest(endpoint)
+		return socket, endpoint, err
+	}
+	if len(code.Endpoints) == 0 {
+		return nil, netip.AddrPort{}, errPeerCode
+	}
+	probe, cancel := context.WithTimeout(ctx, pathProbeWait)
+	defer cancel()
+
+	type path struct {
+		socket   *net.UDPConn
+		endpoint netip.AddrPort
+	}
+	results := make(chan path, len(code.Endpoints))
+	for _, endpoint := range code.Endpoints {
+		go func() {
+			results <- path{probeGuestPath(probe, endpoint, code.Secret), endpoint}
+		}()
+	}
+	var selected path
+	for range code.Endpoints {
+		result := <-results
+		if result.socket == nil {
+			continue
+		}
+		if selected.socket != nil || ctx.Err() != nil {
+			result.socket.Close()
+			continue
+		}
+		selected = result
+		cancel()
+	}
+	if selected.socket == nil {
+		if err := ctx.Err(); err != nil {
+			return nil, netip.AddrPort{}, err
+		}
+		return nil, netip.AddrPort{}, errors.New("no invitation endpoint responded to the UDP probe")
+	}
+	return selected.socket, selected.endpoint, nil
+}
+
+func probeGuestPath(ctx context.Context, endpoint netip.AddrPort, secret [32]byte) *net.UDPConn {
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil
+	}
+	socket, err := listenGuest(endpoint)
+	if err != nil {
+		return nil
+	}
+	request := invitationPacket(pathRequest, nonce, secret)
+	response := invitationPacket(pathResponse, nonce, secret)
+	var packet [joinSize + 1]byte
+	for ctx.Err() == nil {
+		if err := socket.SetDeadline(time.Now().Add(pathProbeRetry)); err != nil {
+			break
+		}
+		if _, err := socket.WriteToUDPAddrPort(request, endpoint); err != nil {
+			break
+		}
+		for ctx.Err() == nil {
+			n, from, err := socket.ReadFromUDPAddrPort(packet[:])
+			if err != nil {
+				break
+			}
+			if from == endpoint && hmac.Equal(packet[:n], response) {
+				if err := socket.SetDeadline(time.Time{}); err == nil {
+					return socket
+				}
+			}
+		}
+	}
+	socket.Close()
+	return nil
 }

@@ -84,13 +84,12 @@ func run() error {
 				return err
 			}
 		}
-		socket, endpoint, release, err := tunnel.ListenHost(ctx, endpoint)
+		listeners, err := tunnel.ListenHost(ctx, endpoint)
 		if err != nil {
 			return err
 		}
-		defer socket.Close()
-		defer release()
-		line, key, invitation, err := tunnel.NewInvitation(endpoint)
+		defer listeners.Close()
+		line, key, invitation, err := listeners.NewInvitation()
 		if err != nil {
 			return err
 		}
@@ -102,7 +101,7 @@ func run() error {
 			defer stopSunshine()
 		}
 		fmt.Println(line)
-		stack, stop, err := tunnel.AcceptInvitation(ctx, socket, key, invitation)
+		stack, stop, err := listeners.Accept(ctx, key, invitation)
 		if err != nil {
 			return fmt.Errorf("direct connection unavailable: %w", err)
 		}
@@ -112,12 +111,7 @@ func run() error {
 			return err
 		}
 	} else {
-		socket, err := tunnel.ListenGuest(code.Endpoint)
-		if err != nil {
-			return err
-		}
-		defer socket.Close()
-		stack, stop, err := tunnel.JoinInvitation(ctx, socket, code)
+		stack, stop, err := tunnel.JoinInvitation(ctx, code)
 		if err != nil {
 			return fmt.Errorf("direct connection unavailable: %w", err)
 		}

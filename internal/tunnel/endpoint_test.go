@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,13 +24,29 @@ func TestIPv6Invitation(t *testing.T) {
 		t.Fatal("missing eclipse2 prefix")
 	}
 	got, err := ParsePeerCode(line)
-	if err != nil || got != want {
+	if err != nil || got.HostKey != want.HostKey || got.Secret != want.Secret || !slices.Equal(got.Endpoints, want.Endpoints) {
 		t.Fatalf("IPv6 invitation round trip failed: %v", err)
 	}
 	for _, invalid := range []string{"eclipse2:", "eclipse1:" + body, line + "=", line[:len(line)-1]} {
 		if _, err := ParsePeerCode(invalid); err == nil {
 			t.Fatal("accepted an invalid invitation")
 		}
+	}
+}
+
+func TestMultipleInvitationEndpoints(t *testing.T) {
+	ipv4 := netip.MustParseAddrPort("203.0.113.5:45000")
+	ipv6 := netip.MustParseAddrPort("[2001:db8::1]:45001")
+	line, _, want, err := NewInvitation(ipv4, ipv6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParsePeerCode(line)
+	if err != nil || got.HostKey != want.HostKey || got.Secret != want.Secret || !slices.Equal(got.Endpoints, want.Endpoints) {
+		t.Fatalf("multi-endpoint invitation round trip failed: %v", err)
+	}
+	if _, _, _, err := NewInvitation(ipv4, ipv4); err == nil {
+		t.Fatal("encoded duplicate endpoints")
 	}
 }
 

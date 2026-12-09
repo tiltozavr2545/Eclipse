@@ -6,9 +6,10 @@
 - [x] Cover local invitation exchange, AmneziaWG payload transfer, TCP and UDP forwarding and router mapping behavior with automated tests.
 - [x] Give both desktop launchers separate invitation, manual connection and settings pages.
 - [x] Use a dedicated streaming port family for bundled Sunshine in direct sessions.
+- [x] Add PCP and NAT-PMP mapping and check multiple endpoints from one self-contained invitation.
 - [ ] **Manual streaming baseline.** Use two Windows PCs and a known tunnel path to verify Sunshine, Moonlight, audio and input independently of invitation automation. Follow the [runbook](operations.md#validate-the-first-milestone).
 - [ ] **Installer and session lifecycle.** On clean systems, verify installation, initial pairing, repeat connections and removal. Repeat a Windows host session with a standard Sunshine service running. Check that normal exit, partial startup and interruption release component processes, ports and router mappings.
-- [ ] **Direct connectivity.** Verify invitation-only streaming with two clients on separate networks using public IPv4, UPnP-mapped IPv4 and IPv6. Check failure behavior on mobile CGNAT without a reachable host endpoint, and exercise expired invitations, a second guest and operation with a full-tunnel VPN.
+- [ ] **Direct connectivity.** Verify invitation-only streaming with two clients on separate networks using public IPv4, PCP, NAT-PMP, UPnP and IPv6. Check fallback when an advertised address is filtered and failure behavior on mobile CGNAT without a reachable host endpoint. Exercise expired invitations, a second guest and operation with a full-tunnel VPN.
 - [ ] **Playback acceptance.** Run the matrix below with invitation creation, connection, display, audio, keyboard, mouse and gamepad. Record the OS build, component versions, stream settings and peripherals. Track macOS host capabilities against the [bundled Sunshine version](macos-client.md).
 - [ ] **Distribution.** Validate both macOS disk images, the Windows installer and their redistribution materials from clean machines.
 

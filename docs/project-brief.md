@@ -7,7 +7,7 @@ An Eclipse session uses only the two desktop clients. The host client runs the i
 ## Session flow
 
 1. The host selects Create session and shares the invitation code.
-2. The guest selects Connect and enters the code. The invitation carries the host endpoint for a direct connection to the host client's UDP listener.
+2. The guest selects Connect and enters the code. The invitation carries the host's available UDP endpoints so the guest can choose a reachable path.
 3. Both peers check for a direct UDP path and verify the encrypted tunnel using ephemeral keys and the shared invitation secret.
 4. The application opens the stream through the tunnel after Sunshine authorizes the Moonlight client. The guest selects resolution, frame rate, and bitrate. The host may enforce a bitrate limit.
 5. The desktop application closes the session and releases its resources when the local session ends. Recovery after a network interruption is planned.
@@ -21,5 +21,5 @@ The desktop launchers provide dedicated pages for invitations, manual IPv4 conne
 | Desktop application | Go helper with AppKit on macOS and Win32 on Windows |
 | Tunnel | AmneziaWG |
 | Streaming | Sunshine and Moonlight |
-| Incoming connectivity | Public IPv4 or IPv6, or local UPnP forwarding |
+| Incoming connectivity | Public IPv4 or IPv6, or automatic forwarding via PCP, NAT-PMP, or UPnP |
 | Invitations | Embedded UDP listener in the host app |

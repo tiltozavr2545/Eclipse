@@ -5,95 +5,118 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
-const peerCodePrefix = "eclipse2:"
+const (
+	peerCodePrefix = "eclipse2:"
+	multiEndpoint  = 0
+	maxEndpoints   = 6
+	keyBytes       = 64
+)
 
-// PeerCode is a compact, self-describing dial-in invitation:
-// endpoint, ephemeral host X25519 key, and single-use authorization secret.
+// PeerCode is a self-contained invitation with the host's public key and a
+// single-use authorization secret shared across all advertised endpoints.
 type PeerCode struct {
-	Endpoint netip.AddrPort
-	HostKey  [32]byte
-	Secret   [32]byte
+	Endpoints []netip.AddrPort
+	HostKey   [32]byte
+	Secret    [32]byte
 }
 
 var errPeerCode = errors.New("tunnel: invalid peer code")
 
-// maxPeerCodeLen bounds the wire form before any allocation: prefix plus the
-// base64 of the largest payload (family byte + 16-byte IPv6 + port + 64 key bytes).
-var maxPeerCodeLen = len(peerCodePrefix) + base64.RawURLEncoding.EncodedLen(1+16+2+64)
+// The multi-endpoint header precedes at most six IPv6 addresses and ports.
+var maxPeerCodeLen = len(peerCodePrefix) + base64.RawURLEncoding.EncodedLen(2+maxEndpoints*(1+16+2)+keyBytes)
 
-func zero(k [32]byte) bool { return k == [32]byte{} }
-
-// EncodePeerCode renders "eclipse2:" followed by the RawURL base64 payload
-// [family][address][port BE][hostKey][secret].
-func EncodePeerCode(pc PeerCode) (string, error) {
-	addr := pc.Endpoint.Addr()
-	port := pc.Endpoint.Port()
-	var fam byte
-	var ip []byte
-	switch {
-	case addr.Is4():
-		fam, ip = 4, addr.AsSlice()
-	case addr.Is6() && !addr.Is4In6():
-		fam, ip = 6, addr.AsSlice()
-	default:
+// EncodePeerCode preserves the single-endpoint wire format. A zero family
+// byte followed by a count introduces a list of endpoints in the same format.
+func EncodePeerCode(code PeerCode) (string, error) {
+	if len(code.Endpoints) == 0 || len(code.Endpoints) > maxEndpoints || code.HostKey == [32]byte{} || code.Secret == [32]byte{} {
 		return "", errPeerCode
 	}
-	if !(addr.IsGlobalUnicast() || addr.IsLoopback()) || addr.Zone() != "" || port == 0 || zero(pc.HostKey) || zero(pc.Secret) {
-		return "", errPeerCode
+	var body []byte
+	if len(code.Endpoints) > 1 {
+		body = append(body, multiEndpoint, byte(len(code.Endpoints)))
 	}
-	buf := make([]byte, 0, 1+len(ip)+2+64)
-	buf = append(buf, fam)
-	buf = append(buf, ip...)
-	buf = append(buf, byte(port>>8), byte(port))
-	buf = append(buf, pc.HostKey[:]...)
-	buf = append(buf, pc.Secret[:]...)
-	return peerCodePrefix + base64.RawURLEncoding.EncodeToString(buf), nil
+	for i, endpoint := range code.Endpoints {
+		if !validInvitationEndpoint(endpoint) || slices.Contains(code.Endpoints[:i], endpoint) {
+			return "", errPeerCode
+		}
+		addr := endpoint.Addr()
+		family := byte(6)
+		if addr.Is4() {
+			family = 4
+		}
+		body = append(body, family)
+		body = append(body, addr.AsSlice()...)
+		body = binary.BigEndian.AppendUint16(body, endpoint.Port())
+	}
+	body = append(body, code.HostKey[:]...)
+	body = append(body, code.Secret[:]...)
+	return peerCodePrefix + base64.RawURLEncoding.EncodeToString(body), nil
 }
 
-// ParsePeerCode reverses EncodePeerCode, enforcing exact payload lengths,
-// canonical base64, nonzero port, unicast addresses, no zones, and no v4-mapped v6.
-func ParsePeerCode(s string) (PeerCode, error) {
-	var pc PeerCode
-	body, ok := strings.CutPrefix(s, peerCodePrefix)
-	if !ok || len(s) > maxPeerCodeLen {
-		return pc, errPeerCode
+func validInvitationEndpoint(endpoint netip.AddrPort) bool {
+	addr := endpoint.Addr()
+	return endpoint.Port() != 0 && !addr.Is4In6() && addr.Zone() == "" && (addr.IsGlobalUnicast() || addr.IsLoopback())
+}
+
+// ParsePeerCode accepts both layouts and checks the length before allocating.
+func ParsePeerCode(line string) (PeerCode, error) {
+	var code PeerCode
+	encoded, ok := strings.CutPrefix(line, peerCodePrefix)
+	if !ok || len(line) > maxPeerCodeLen {
+		return code, errPeerCode
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(body)
-	if err != nil || base64.RawURLEncoding.EncodeToString(raw) != body {
-		return pc, errPeerCode
+	body, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
+	if err != nil || len(body) <= keyBytes || base64.RawURLEncoding.EncodeToString(body) != encoded {
+		return code, errPeerCode
 	}
-	if len(raw) == 0 {
-		return pc, errPeerCode
+	count := 1
+	if body[0] == multiEndpoint {
+		count = int(body[1])
+		body = body[2:]
+		if count < 2 || count > maxEndpoints {
+			return code, errPeerCode
+		}
 	}
-	var addressLength int
-	switch raw[0] {
+	for range count {
+		endpoint, rest := decodeInvitationEndpoint(body)
+		if !validInvitationEndpoint(endpoint) || slices.Contains(code.Endpoints, endpoint) {
+			return PeerCode{}, errPeerCode
+		}
+		code.Endpoints = append(code.Endpoints, endpoint)
+		body = rest
+	}
+	if len(body) != keyBytes {
+		return PeerCode{}, errPeerCode
+	}
+	copy(code.HostKey[:], body[:32])
+	copy(code.Secret[:], body[32:])
+	if code.HostKey == [32]byte{} || code.Secret == [32]byte{} {
+		return PeerCode{}, errPeerCode
+	}
+	return code, nil
+}
+
+func decodeInvitationEndpoint(body []byte) (netip.AddrPort, []byte) {
+	if len(body) <= keyBytes {
+		return netip.AddrPort{}, nil
+	}
+	var size int
+	switch body[0] {
 	case 4:
-		addressLength = 4
+		size = 4
 	case 6:
-		addressLength = 16
+		size = 16
 	default:
-		return pc, errPeerCode
+		return netip.AddrPort{}, nil
 	}
-	if len(raw) != 1+addressLength+2+64 {
-		return pc, errPeerCode
+	end := 1 + size
+	if len(body) < end+2+keyBytes {
+		return netip.AddrPort{}, nil
 	}
-	end := 1 + addressLength
-	addr, ok := netip.AddrFromSlice(raw[1:end])
-	if !ok || !(addr.IsGlobalUnicast() || addr.IsLoopback()) || addr.Is4In6() {
-		return pc, errPeerCode
-	}
-	port := binary.BigEndian.Uint16(raw[end : end+2])
-	if port == 0 {
-		return pc, errPeerCode
-	}
-	copy(pc.HostKey[:], raw[end+2:end+34])
-	copy(pc.Secret[:], raw[end+34:])
-	if zero(pc.HostKey) || zero(pc.Secret) {
-		return pc, errPeerCode
-	}
-	pc.Endpoint = netip.AddrPortFrom(addr, port)
-	return pc, nil
+	addr, _ := netip.AddrFromSlice(body[1:end])
+	return netip.AddrPortFrom(addr, binary.BigEndian.Uint16(body[end:end+2])), body[end+2:]
 }

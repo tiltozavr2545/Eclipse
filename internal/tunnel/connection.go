@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -28,28 +29,53 @@ var (
 )
 
 // openPeer checks the encrypted data path before returning a live tunnel.
-func openPeer(ctx context.Context, host bool, key *ecdh.PrivateKey, socket *net.UDPConn, remoteKey, secret [32]byte, remoteEndpoint netip.AddrPort) (stack *netstack.Net, stop func(), err error) {
+func openPeer(ctx context.Context, host bool, key *ecdh.PrivateKey, socket *net.UDPConn, remoteKey, secret [32]byte, remoteEndpoint netip.AddrPort) (*netstack.Net, func(), error) {
 	own, peer := vHostAddr, vGuestAddr
 	if !host {
 		own, peer = vGuestAddr, vHostAddr
 	}
 
-	stack, stopPeer, err := StartPeer(socket, own, peer, key, remoteKey, secret, remoteEndpoint)
+	stack, dev, err := startPeer(socket, own, peer, key, remoteKey, secret, remoteEndpoint, host)
 	if err != nil {
 		return nil, nil, err
 	}
-	ln, err := stack.ListenTCPAddrPort(netip.AddrPortFrom(own, probePort))
+	stop := sync.OnceFunc(func() { dev.Close(); _ = socket.Close() })
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	if !host {
+		if err := probeHost(ctx, stack, netip.AddrPortFrom(peer, probePort)); err != nil {
+			stop()
+			return nil, nil, err
+		}
+		return stack, stop, nil
+	}
+
+	// The guest initiates the handshake. Host keepalives begin only after
+	// the encrypted probe so simultaneous handshakes cannot collide.
+	closeProbe, err := acceptProbe(ctx, stack, netip.AddrPortFrom(own, probePort))
 	if err != nil {
-		stopPeer()
+		stop()
 		return nil, nil, err
 	}
-	var once sync.Once
-	stop = func() {
-		once.Do(func() {
-			_ = ln.Close()
-			stopPeer()
-		})
+	if err := dev.IpcSet(fmt.Sprintf("public_key=%x\npersistent_keepalive_interval=2\n", remoteKey)); err != nil {
+		closeProbe()
+		stop()
+		return nil, nil, fmt.Errorf("enable host keepalive: %w", err)
 	}
+	return stack, sync.OnceFunc(func() {
+		closeProbe()
+		stop()
+	}), nil
+}
+
+func acceptProbe(ctx context.Context, stack *netstack.Net, local netip.AddrPort) (func(), error) {
+	ln, err := stack.ListenTCPAddrPort(local)
+	if err != nil {
+		return nil, err
+	}
+	stop := func() { _ = ln.Close() }
+	ready := make(chan struct{})
+	reportReady := sync.OnceFunc(func() { close(ready) })
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -59,44 +85,45 @@ func openPeer(ctx context.Context, host bool, key *ecdh.PrivateKey, socket *net.
 			_ = conn.SetDeadline(time.Now().Add(time.Second))
 			var request [1]byte
 			if _, err := io.ReadFull(conn, request[:]); err == nil && request[0] == probeReq {
-				_, _ = conn.Write([]byte{probeRep})
+				if _, err := conn.Write([]byte{probeRep}); err == nil {
+					reportReady()
+				}
 			}
 			_ = conn.Close()
 		}
 	}()
+	select {
+	case <-ready:
+		return stop, nil
+	case <-ctx.Done():
+		stop()
+		return nil, errNoAuth
+	}
+}
 
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-	peerAddr := netip.AddrPortFrom(peer, probePort)
-
+func probeHost(ctx context.Context, stack *netstack.Net, peerAddr netip.AddrPort) error {
 	// Dial the opposite virtual address with 1s-bounded attempts until the
 	// overall deadline; success requires reading the 0x43 reply.
-	var ok bool
-	for ctx.Err() == nil && !ok {
+	for ctx.Err() == nil {
 		attempt, cancelAttempt := context.WithTimeout(ctx, time.Second)
 		conn, err := stack.DialContextTCPAddrPort(attempt, peerAddr)
 		cancelAttempt()
 		if err == nil {
 			conn.SetDeadline(time.Now().Add(time.Second))
 			var b [1]byte
-			if _, werr := conn.Write([]byte{probeReq}); werr == nil {
-				if _, rerr := io.ReadFull(conn, b[:]); rerr == nil && b[0] == probeRep {
-					ok = true
-				}
+			_, writeErr := conn.Write([]byte{probeReq})
+			if writeErr == nil {
+				_, err = io.ReadFull(conn, b[:])
 			}
-			conn.Close()
-		}
-		if ok {
-			break
+			_ = conn.Close()
+			if writeErr == nil && err == nil && b[0] == probeRep {
+				return nil
+			}
 		}
 		select {
 		case <-time.After(dialRetryDelay):
 		case <-ctx.Done():
 		}
 	}
-	if !ok {
-		stop()
-		return nil, nil, errNoAuth
-	}
-	return stack, stop, nil
+	return errNoAuth
 }
