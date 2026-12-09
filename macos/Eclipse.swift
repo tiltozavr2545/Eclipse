@@ -123,6 +123,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var hostedInvitation: Process?
     private var hostedInvitationInput: FileHandle?
     private var hostedInvitationDetails: String?
+    private var hostedInvitationFailure: String?
 
     private var activePage: Page = .home
     private var sideButtons: [NSButton] = []
@@ -539,8 +540,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func joinInternet(_ invitation: String, pair: Bool) {
-        guard let moonlight = findMoonlight(), let directory = try? streamingDataDirectory() else {
-            setStatus("Не удалось подготовить Moonlight.")
+        guard let moonlight = findMoonlight() else {
+            setStatus("Moonlight отсутствует в пакете Eclipse или не запускается.")
+            return
+        }
+        guard let directory = try? streamingDataDirectory() else {
+            setStatus("Не удалось открыть папку данных Eclipse для Moonlight.")
             return
         }
         let task = Process()
@@ -558,16 +563,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         task.standardError = FileHandle.nullDevice
         hostedInvitation = task
         hostedInvitationInput = input.fileHandleForWriting
-        task.terminationHandler = { [weak self] child in
-            DispatchQueue.main.async {
-                guard let self, self.hostedInvitation === child else { return }
-                let stopped = self.hostedInvitationInput == nil
-                self.closeHostedInvitation()
-                guard !stopped else { return }
-                self.setStatus(child.terminationStatus == 0 ? "Подключение завершилось." :
-                    "Прямое подключение не удалось. Проверь доступность UDP-порта хоста.")
-            }
-        }
         do {
             try task.run()
             try input.fileHandleForWriting.write(contentsOf: Data((invitation + "\n").utf8))
@@ -654,8 +649,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             setStatus("Заверши текущий стрим перед созданием приглашения.")
             return
         }
-        guard let host = try? prepareSunshine() else {
-            setStatus("Не удалось подготовить Sunshine.")
+        let host: (executable: URL, config: URL, directory: URL, environment: [String: String])
+        do {
+            host = try prepareSunshine()
+        } catch CocoaError.fileNoSuchFile {
+            setStatus("Sunshine отсутствует в пакете Eclipse или не запускается.")
+            return
+        } catch {
+            setStatus("Не удалось подготовить папку или настройки Sunshine.")
             return
         }
         let task = Process()
@@ -670,17 +671,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         task.standardError = FileHandle.nullDevice
         hostedInvitation = task
         hostedInvitationInput = input.fileHandleForWriting
-        task.terminationHandler = { [weak self] child in
-            DispatchQueue.main.async {
-                guard let self, self.hostedInvitation === child else { return }
-                let stopped = self.hostedInvitationInput == nil
-                self.closeHostedInvitation()
-                guard !stopped else { return }
-                if child.terminationStatus != 0 {
-                    self.setStatus("Не удалось открыть прямое подключение. Проверь Sunshine, UPnP или IPv6.")
-                }
-            }
-        }
         do {
             try task.run()
             setStatus("Проверяю доступность порта и запускаю Sunshine…")
@@ -703,24 +693,50 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func readSessionOutput(_ output: Pipe, from task: Process,
                                    onLine: @escaping (AppDelegate, String) -> Void) {
+        try? output.fileHandleForWriting.close()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let reader = output.fileHandleForReading
             var line = Data()
+            var oversized = false
             while let chunk = try? reader.read(upToCount: hostLineLimit), !chunk.isEmpty {
                 for byte in chunk {
                     if byte == 10 {
+                        if oversized {
+                            oversized = false
+                            line.removeAll(keepingCapacity: true)
+                            continue
+                        }
                         let message = String(decoding: line, as: UTF8.self)
                         line.removeAll(keepingCapacity: true)
                         DispatchQueue.main.async {
                             guard let self, self.hostedInvitation === task,
                                   self.hostedInvitationInput != nil else { return }
-                            onLine(self, message)
+                            if message.hasPrefix("STATUS ") {
+                                self.setStatus(String(message.dropFirst(7)))
+                            } else if message.hasPrefix("ERROR ") {
+                                let failure = String(message.dropFirst(6))
+                                self.hostedInvitationFailure = failure
+                                self.setStatus(failure)
+                            } else {
+                                onLine(self, message)
+                            }
                         }
-                    } else {
-                        guard line.count < hostLineLimit else { return }
+                    } else if line.count < hostLineLimit {
                         line.append(byte)
+                    } else {
+                        oversized = true
                     }
                 }
+            }
+            task.waitUntilExit()
+            DispatchQueue.main.async {
+                guard let self, self.hostedInvitation === task else { return }
+                let stopped = self.hostedInvitationInput == nil
+                let failure = self.hostedInvitationFailure
+                self.closeHostedInvitation()
+                guard !stopped else { return }
+                self.setStatus(failure ?? (task.terminationStatus == 0 ? "Сеанс завершён." :
+                    "Помощник Eclipse завершился без сообщения о причине."))
             }
         }
     }
@@ -757,6 +773,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         hostedInvitationInput?.closeFile()
         hostedInvitationInput = nil
         hostedInvitationDetails = nil
+        hostedInvitationFailure = nil
         if hostedInvitation?.isRunning != true {
             hostedInvitation = nil
         }

@@ -22,8 +22,9 @@ type sessionEvent struct {
 }
 
 type session struct {
-	cancel context.CancelFunc
-	direct bool
+	cancel  context.CancelFunc
+	direct  bool
+	failure string
 }
 
 func isDirectInvitation(line string) bool {
@@ -82,7 +83,7 @@ func startSession(path string, args []string, direct, host bool, invitation stri
 			scanner := bufio.NewScanner(output)
 			for scanner.Scan() {
 				line := scanner.Text()
-				if line == "READY" || (host && isDirectInvitation(line)) {
+				if line == "READY" || strings.HasPrefix(line, "STATUS ") || strings.HasPrefix(line, "ERROR ") || (host && isDirectInvitation(line)) {
 					notify(sessionEvent{line: line})
 				}
 			}

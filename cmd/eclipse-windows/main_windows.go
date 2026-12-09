@@ -446,8 +446,10 @@ func (l *launcher) handleSession(event sessionEvent) {
 		switch {
 		case l.stopping:
 			setText(l.status, "Сеанс остановлен.")
+		case l.session.failure != "":
+			setText(l.status, l.session.failure)
 		case event.err != nil && l.session.direct:
-			setText(l.status, "Прямой сеанс завершился с ошибкой. Проверь Sunshine и доступность UDP-порта хоста.")
+			setText(l.status, "Помощник Eclipse завершился без сообщения о причине. Попробуй запустить сеанс заново.")
 		case event.err != nil:
 			setText(l.status, "Компонент завершился с ошибкой.")
 		default:
@@ -463,6 +465,15 @@ func (l *launcher) handleSession(event sessionEvent) {
 		return
 	}
 	if l.stopping {
+		return
+	}
+	if message, ok := strings.CutPrefix(event.line, "STATUS "); ok {
+		setText(l.status, message)
+		return
+	}
+	if message, ok := strings.CutPrefix(event.line, "ERROR "); ok {
+		l.session.failure = message
+		setText(l.status, message)
 		return
 	}
 	if event.line == "READY" {

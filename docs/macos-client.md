@@ -20,6 +20,8 @@ The status and **Остановить** action are available on every page.
 
 The [self-contained invitation](operations.md#use-self-contained-direct-invitations) connects the guest directly to a reachable UDP port on the host.
 
+If a connection fails, read the reason in the status area. During a brief interruption, leave both clients open so Eclipse can try to resume the stream. See [diagnostics and recovery](operations.md#diagnose-and-recover-direct-sessions).
+
 Bundled Sunshine uses base port `24060` and its local web interface is at `https://localhost:24061`.
 
 Sunshine can capture system audio via Audio Tap when Audio Sink is left blank. The bundled version does not support virtual gamepads on macOS. Confirm screen capture, audio and input permissions on the actual device. See the [Sunshine macOS notes](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2getting__started.html#macos-1).

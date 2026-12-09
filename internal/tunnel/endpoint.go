@@ -117,7 +117,7 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 	for range private {
 		res := <-results
 		if res.err != nil {
-			mapError = res.err
+			mapError = errors.Join(mapError, res.err)
 			continue
 		}
 		if len(host.paths) == maxEndpoints || slices.ContainsFunc(host.paths, func(path hostPath) bool { return path.endpoint == res.path.endpoint }) {
@@ -134,9 +134,9 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 		return host, nil
 	}
 	if mapError != nil {
-		return nil, fmt.Errorf("no public UDP endpoint: %w", mapError)
+		return nil, fmt.Errorf("%w: %w", ErrNoHostEndpoint, mapError)
 	}
-	return nil, errors.New("no public UDP endpoint; check IPv6, router port forwarding, or CGNAT")
+	return nil, ErrNoHostEndpoint
 }
 
 func mapLocalIPv4(ctx context.Context, prefix netip.Prefix, interfaceIndex int) (hostPath, error) {

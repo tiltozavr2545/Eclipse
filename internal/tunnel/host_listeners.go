@@ -91,7 +91,7 @@ func (h *HostListeners) Accept(ctx context.Context, key *ecdh.PrivateKey, code P
 			return nil, nil, ctx.Err()
 		}
 		if wait.Err() != nil {
-			return nil, nil, errors.New("invitation expired while waiting for the guest")
+			return nil, nil, ErrInvitationExpired
 		}
 		return nil, nil, lastError
 	}

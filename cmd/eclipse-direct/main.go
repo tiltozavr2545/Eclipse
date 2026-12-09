@@ -18,17 +18,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 	"github.com/tiltozavr2545/Eclipse/internal/tunnel"
 )
 
 func main() {
 	if err := run(); err != nil {
+		reportFailure(err)
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func run() (result error) {
 	host := flag.Bool("host", false, "create a direct invitation")
 	advertise := flag.String("endpoint", "", "public address and already forwarded UDP port")
 	sunshine := flag.String("sunshine", "", "bundled Sunshine executable")
@@ -50,7 +52,7 @@ func run() error {
 		if *promptApp {
 			fmt.Fprintf(os.Stderr, "Sunshine app [%s]: ", *app)
 			if !input.Scan() {
-				return errors.New("missing app input")
+				return sessionFailure("Не указано приложение для стрима.", errors.New("missing app input"))
 			}
 			if name := strings.TrimSpace(input.Text()); name != "" {
 				*app = name
@@ -58,80 +60,118 @@ func run() error {
 		}
 		fmt.Fprint(os.Stderr, "Invitation: ")
 		if !input.Scan() {
-			return errors.New("missing invitation")
+			return sessionFailure("Вставь код приглашения.", errors.New("missing invitation"))
 		}
 		var err error
 		code, err = tunnel.ParsePeerCode(strings.TrimSpace(input.Text()))
 		if err != nil {
-			return err
+			return sessionFailure("Код приглашения повреждён или имеет неверный формат. Скопируй его целиком.", err)
 		}
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
+	signals, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	ctx, cancel := context.WithCancelCause(signals)
+	defer cancel(nil)
+	defer func() {
+		if cause := context.Cause(ctx); cause != nil {
+			if cause == context.Canceled {
+				result = nil
+			} else {
+				result = cause
+			}
+		}
+	}()
 	go func() {
 		input.Scan()
-		cancel()
+		cancel(nil)
 	}()
 
-	var stackStop func()
+	var stack *netstack.Net
 	if *host {
+		reportStatus("Ищу публичный UDP-адрес и проверяю автоматический проброс порта…")
 		var endpoint netip.AddrPort
 		if *advertise != "" {
 			var err error
 			endpoint, err = netip.ParseAddrPort(*advertise)
 			if err != nil {
-				return err
+				return sessionFailure("Внешний адрес для ручного проброса имеет неверный формат.", err)
 			}
 		}
 		listeners, err := tunnel.ListenHost(ctx, endpoint)
 		if err != nil {
-			return err
+			return endpointFailure(err)
 		}
 		defer listeners.Close()
 		line, key, invitation, err := listeners.NewInvitation()
 		if err != nil {
-			return err
+			return sessionFailure("Не удалось сформировать код приглашения.", err)
 		}
 		if *sunshine != "" {
-			stopSunshine, err := startSunshine(ctx, *sunshine, *hostDir, *config, pairingPIN(invitation), cancel)
+			reportStatus("Запускаю Sunshine и проверяю его порт…")
+			stopSunshine, err := startSunshine(ctx, *sunshine, *hostDir, *config, pairingPIN(invitation), func(err error) {
+				cancel(err)
+			})
 			if err != nil {
 				return err
 			}
 			defer stopSunshine()
 		}
 		fmt.Println(line)
-		stack, stop, err := listeners.Accept(ctx, key, invitation)
+		peer, stop, err := listeners.Accept(ctx, key, invitation)
 		if err != nil {
-			return fmt.Errorf("direct connection unavailable: %w", err)
+			return connectionFailure(err, true)
 		}
 		defer stop()
-		stackStop, err = tunnel.StartBridge(ctx, stack, true)
-		if err != nil {
-			return err
-		}
+		stack = peer
 	} else {
-		stack, stop, err := tunnel.JoinInvitation(ctx, code)
+		reportStatus("Проверяю UDP-адреса из приглашения…")
+		peer, stop, err := tunnel.JoinInvitation(ctx, code)
 		if err != nil {
-			return fmt.Errorf("direct connection unavailable: %w", err)
+			return connectionFailure(err, false)
 		}
 		defer stop()
-		stackStop, err = tunnel.StartBridge(ctx, stack, false)
-		if err != nil {
-			return err
-		}
+		stack = peer
+	}
+	reportStatus("Открываю локальные порты стриминга…")
+	stackStop, err := tunnel.StartBridge(ctx, stack, *host)
+	if err != nil {
+		return bridgeFailure(err)
 	}
 	defer stackStop()
 	fmt.Println("READY")
 	fmt.Fprintln(os.Stderr, "Direct connection ready. Press Enter to end the session.")
+
+	link := newLinkState()
+	check := func(ctx context.Context) error { return tunnel.CheckPeer(ctx, stack, *host) }
+	monitor, stopMonitor := context.WithCancel(ctx)
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		err := link.watch(monitor, check, linkPoll, recoveryWindow, func(online bool) {
+			if online {
+				reportStatus("Прямая связь восстановлена.")
+			} else {
+				reportStatus("Второй клиент перестал отвечать. Восстанавливаю прямую связь…")
+			}
+		})
+		if errors.Is(err, errRecoveryTimeout) {
+			cancel(recoveryFailure(err))
+		}
+	}()
+	defer func() {
+		stopMonitor()
+		<-monitorDone
+	}()
 	if *moonlight == "" || *host {
 		<-ctx.Done()
 		return nil
 	}
 	viewerHost := net.JoinHostPort("127.0.0.1", strconv.Itoa(tunnel.BundledStreamPort))
 	if *pair {
+		reportStatus("Сопрягаю Moonlight с Sunshine. Подтверди сопряжение в Moonlight.")
 		if err := runViewer(ctx, *moonlight, *viewerDir, []string{"pair", "--pin", pairingPIN(code), viewerHost}); err != nil {
-			return err
+			return componentFailure("Moonlight", "сопряжение", err)
 		}
 	}
 	args := []string{"stream", "--packet-size", strconv.Itoa(tunnel.StreamPacketSize)}
@@ -143,7 +183,23 @@ func run() error {
 		}
 	}
 	args = append(args, "--", viewerHost, *app)
-	return runViewer(ctx, *moonlight, *viewerDir, args)
+	firstLaunch := true
+	err = runRecoverableViewer(ctx, link, check, func(ctx context.Context) error {
+		if firstLaunch {
+			reportStatus("Запускаю стрим в Moonlight…")
+			firstLaunch = false
+		} else {
+			reportStatus("Связь снова доступна. Перезапускаю стрим в Moonlight…")
+		}
+		return runViewer(ctx, *moonlight, *viewerDir, args)
+	})
+	if errors.Is(err, errRecoveryTimeout) {
+		return recoveryFailure(err)
+	}
+	if err != nil {
+		return componentFailure("Moonlight", "стрим", err)
+	}
+	return nil
 }
 
 func pairingPIN(code tunnel.PeerCode) string {
@@ -177,32 +233,41 @@ func runViewer(ctx context.Context, path, dir string, args []string) error {
 	return err
 }
 
-func startSunshine(ctx context.Context, path, dir, config, pin string, cancel context.CancelFunc) (func(), error) {
+func startSunshine(ctx context.Context, path, dir, config, pin string, onExit func(error)) (func(), error) {
 	port := strconv.Itoa(tunnel.BundledStreamPort)
 	service := net.JoinHostPort("127.0.0.1", port)
 	if connection, err := net.DialTimeout("tcp4", service, 250*time.Millisecond); err == nil {
 		_ = connection.Close()
-		return nil, fmt.Errorf("Eclipse streaming port %s is already in use", port)
+		return nil, sessionFailure("Sunshine не запустился: порт TCP "+port+" уже занят.", fmt.Errorf("Eclipse streaming port %s is already in use", port))
 	}
 	args := []string{"-0"}
 	if config != "" {
 		args = append(args, config)
 	}
 	args = append(args, "port="+port)
-	command, err := component(ctx, path, dir, args)
+	child, cancel := context.WithCancel(ctx)
+	command, err := component(child, path, dir, args)
 	if err != nil {
-		return nil, err
+		cancel()
+		return nil, componentFailure("Sunshine", "запуск", err)
 	}
 	command.Stdin = strings.NewReader(pin + "\n")
 	if err := command.Start(); err != nil {
-		return nil, err
+		cancel()
+		return nil, componentFailure("Sunshine", "запуск", err)
 	}
 	done := make(chan struct{})
+	var exitError error
 	go func() {
-		_ = command.Wait()
+		exitError = command.Wait()
 		close(done)
-		cancel()
 	}()
+	exited := func(stage string) error {
+		if exitError != nil {
+			return componentFailure("Sunshine", stage, exitError)
+		}
+		return sessionFailure("Sunshine завершился и больше не обслуживает стрим.", errors.New("Sunshine exited"))
+	}
 	stop := func() {
 		cancel()
 		<-done
@@ -215,13 +280,22 @@ func startSunshine(ctx context.Context, path, dir, config, pin string, cancel co
 		select {
 		case <-ctx.Done():
 			stop()
-			return nil, errors.New("Sunshine stopped before it was ready")
+			return nil, ctx.Err()
+		case <-done:
+			stop()
+			return nil, exited("запуск")
 		case <-timer.C:
 			stop()
-			return nil, errors.New("Sunshine did not open its streaming port")
+			return nil, sessionFailure("Sunshine не открыл TCP-порт "+port+" за 12 секунд. Проверь настройки Sunshine.", errors.New("Sunshine did not open its streaming port"))
 		case <-ticker.C:
 			if connection, err := net.DialTimeout("tcp4", service, 200*time.Millisecond); err == nil {
 				_ = connection.Close()
+				go func() {
+					<-done
+					if child.Err() == nil {
+						onExit(exited("трансляция"))
+					}
+				}()
 				return stop, nil
 			}
 		}

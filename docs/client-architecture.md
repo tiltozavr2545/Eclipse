@@ -10,17 +10,19 @@
 | [`scripts/`](../scripts/) | Installer packaging, dependency staging and manual Windows TCP diagnostics |
 | [`inviteclient/`](../inviteclient/), [`signaling/`](../signaling/), [`cmd/eclipse-signal/`](../cmd/eclipse-signal/), [`cmd/eclipse-invite/`](../cmd/eclipse-invite/) | Signaling experiments and local diagnostics |
 
-The platform launchers pass component paths and stream options to `eclipse-direct`. The host prints the invitation on stdout. The guest receives it on stdin. The helper emits `READY` after the encrypted peer probe and local bridge setup succeed. A cancel signal or closing the input pipe ends a helper session and triggers its deferred cleanup.
+The platform launchers pass component paths and stream options to `eclipse-direct`. The host prints the invitation on stdout. The guest receives it on stdin. The helper emits `READY` after the encrypted peer probe and local bridge setup succeed. It reports user-facing progress and errors on separate `STATUS ` and `ERROR ` lines. These messages omit invitations, secrets, component logs and network addresses. A cancel signal or closing the input pipe ends a helper session and triggers its deferred cleanup.
 
 ## Connection path
 
 Product invitations are self-contained. The host client provides the listener and the guest client connects directly.
 
 1. The host opens UDP listeners on available public interfaces and asks local IPv4 gateways for a temporary mapping. It tries PCP, then NAT-PMP, then UPnP. An explicitly forwarded endpoint supplied to the helper takes precedence.
-2. The invitation includes the available endpoints, an ephemeral X25519 public key and a random authorization secret. For an invitation with several endpoints, the guest probes them concurrently with authenticated UDP messages and sends its public key over the first responsive path. The host keeps the selected listener and releases the others and their mappings.
+2. The invitation includes the available endpoints, an ephemeral X25519 public key and a random authorization secret. The guest probes them with authenticated UDP messages and sends its public key over the first responsive path. The host keeps the selected listener and releases the others and their mappings.
 3. The helper starts AmneziaWG on the same socket. It verifies an inner payload exchange before starting the GameStream bridge.
 4. The guest runs Moonlight against the local bridge at `127.0.0.1:24060`. The host bridge forwards the GameStream port family based at `24060` to its local Sunshine. The guest can pair first and choose the app, resolution, frame rate and bitrate.
 
 The inner stack installs no system adapter, route or DNS settings. The system chooses the route for outer UDP packets. The bundled Sunshine web interface runs locally at `https://localhost:24061` and stays outside the bridge. Verify direct connectivity with the intended VPN running and limit host firewall exposure to the intended interface when running manual tests.
+
+After both peers connect, they probe each other over the existing tunnel. After two failed probes, the viewer stops and Eclipse holds the tunnel open during a recovery window of about 20 seconds. Moonlight starts the same stream again once the authenticated path responds. The expiry of that window ends the session and suggests a fresh invitation.
 
 The macOS launcher offers manual IPv4 pairing and playback. The repository also contains [local signaling diagnostics](operations.md#local-signaling-diagnostics) for development.

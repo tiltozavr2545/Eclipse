@@ -134,11 +134,6 @@ func JoinInvitation(ctx context.Context, code PeerCode) (*netstack.Net, func(), 
 }
 
 func selectGuestPath(ctx context.Context, code PeerCode) (*net.UDPConn, netip.AddrPort, error) {
-	if len(code.Endpoints) == 1 {
-		endpoint := code.Endpoints[0]
-		socket, err := listenGuest(endpoint)
-		return socket, endpoint, err
-	}
 	if len(code.Endpoints) == 0 {
 		return nil, netip.AddrPort{}, errPeerCode
 	}
@@ -148,17 +143,21 @@ func selectGuestPath(ctx context.Context, code PeerCode) (*net.UDPConn, netip.Ad
 	type path struct {
 		socket   *net.UDPConn
 		endpoint netip.AddrPort
+		err      error
 	}
 	results := make(chan path, len(code.Endpoints))
 	for _, endpoint := range code.Endpoints {
 		go func() {
-			results <- path{probeGuestPath(probe, endpoint, code.Secret), endpoint}
+			socket, err := probeGuestPath(probe, endpoint, code.Secret)
+			results <- path{socket, endpoint, err}
 		}()
 	}
 	var selected path
+	var pathErrors error
 	for range code.Endpoints {
 		result := <-results
 		if result.socket == nil {
+			pathErrors = errors.Join(pathErrors, result.err)
 			continue
 		}
 		if selected.socket != nil || ctx.Err() != nil {
@@ -172,42 +171,50 @@ func selectGuestPath(ctx context.Context, code PeerCode) (*net.UDPConn, netip.Ad
 		if err := ctx.Err(); err != nil {
 			return nil, netip.AddrPort{}, err
 		}
-		return nil, netip.AddrPort{}, errors.New("no invitation endpoint responded to the UDP probe")
+		return nil, netip.AddrPort{}, pathErrors
 	}
 	return selected.socket, selected.endpoint, nil
 }
 
-func probeGuestPath(ctx context.Context, endpoint netip.AddrPort, secret [32]byte) *net.UDPConn {
+func probeGuestPath(ctx context.Context, endpoint netip.AddrPort, secret [32]byte) (_ *net.UDPConn, err error) {
 	var nonce [32]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
-		return nil
+		return nil, err
 	}
 	socket, err := listenGuest(endpoint)
 	if err != nil {
-		return nil
+		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			_ = socket.Close()
+		}
+	}()
 	request := invitationPacket(pathRequest, nonce, secret)
 	response := invitationPacket(pathResponse, nonce, secret)
 	var packet [joinSize + 1]byte
 	for ctx.Err() == nil {
 		if err := socket.SetDeadline(time.Now().Add(pathProbeRetry)); err != nil {
-			break
+			return nil, err
 		}
 		if _, err := socket.WriteToUDPAddrPort(request, endpoint); err != nil {
-			break
+			return nil, err
 		}
 		for ctx.Err() == nil {
 			n, from, err := socket.ReadFromUDPAddrPort(packet[:])
 			if err != nil {
-				break
+				if e, ok := err.(net.Error); ok && e.Timeout() {
+					break
+				}
+				return nil, err
 			}
 			if from == endpoint && hmac.Equal(packet[:n], response) {
-				if err := socket.SetDeadline(time.Time{}); err == nil {
-					return socket
+				if err := socket.SetDeadline(time.Time{}); err != nil {
+					return nil, err
 				}
+				return socket, nil
 			}
 		}
 	}
-	socket.Close()
-	return nil
+	return nil, ErrNoPath
 }

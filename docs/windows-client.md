@@ -22,6 +22,8 @@ Use the status and **Остановить** action at the bottom of the window t
 
 Keep both Eclipse windows open during the test. Choose **Остановить** or press Esc in Eclipse to end an active session. The [self-contained invitation](operations.md#use-self-contained-direct-invitations) connects the guest directly to a reachable UDP port on the host.
 
+If a connection fails, read the reason in the status area. During a brief interruption, leave both clients open so Eclipse can try to resume the stream. See [diagnostics and recovery](operations.md#diagnose-and-recover-direct-sessions).
+
 Bundled Sunshine uses base port `24060` and its local web interface is at `https://localhost:24061`. A separately installed Sunshine can keep its standard configuration. Physical Windows acceptance testing includes starting an Eclipse stream while the standard Sunshine service is running.
 
 For 4K/60 testing, select 3840×2160 and 60 FPS in **Настройки**. Keep the bitrate within the sustained upload capacity of the host and download capacity of the guest. Use Moonlight's statistics overlay to record actual FPS, network packet loss, and decoder latency. Test hardware encoding and decoding on the intended machines.

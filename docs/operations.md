@@ -75,3 +75,9 @@ The embedded listener exchanges keys with the guest and requires a working incom
 Direct invitations start with `eclipse2:` and use GameStream base port `24060`. When running `eclipse-direct -host` with an independently launched Sunshine, configure Sunshine with that base port before creating the invitation.
 
 Regular OS traffic continues to use its existing route and DNS. Only the GameStream ports are bridged over the userspace tunnel. While the session owns a PCP or NAT-PMP mapping, it renews the lease before expiration. Normal cleanup requests deletion of session-owned mappings.
+
+## Diagnose and recover direct sessions
+
+The status at the bottom of either launcher reports the observed failure. An invalid or expired invitation needs a fresh copy or a new code. A non-public router address points to another NAT upstream. A UDP probe timeout means that none of the advertised paths replied. Check that the host is still waiting and that its firewall and network allow traffic. The timeout alone cannot distinguish filtering, a stale address, or a closed host. A later AmneziaWG error means a UDP path did reply but the encrypted check failed. Local port failures and Sunshine or Moonlight startup, pairing, or playback failures have their own messages.
+
+For a brief link interruption, leave both Eclipse windows open. The clients keep the tunnel alive and check whether it starts passing traffic again. If it does, Eclipse restarts the last Moonlight stream. Each client stops recovering after about 20 seconds of loss or when its user ends the session. Exchange a new invitation if the original path has become unreachable, for example after the host moves to a different network.

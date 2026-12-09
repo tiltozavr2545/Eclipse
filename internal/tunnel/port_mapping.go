@@ -56,7 +56,11 @@ func acquireLease(ctx context.Context, request leaseRequest) (udpLease, error) {
 	if err != nil {
 		return udpLease{}, err
 	}
-	if !lease.endpoint.Addr().Is4() || !publicAddress(lease.endpoint.Addr()) || lease.endpoint.Port() == 0 || lease.lifetime < 5*time.Second {
+	if lease.endpoint.Addr().Is4() && !publicAddress(lease.endpoint.Addr()) {
+		deleteLease(request, lease.endpoint)
+		return udpLease{}, ErrGatewayNotPublic
+	}
+	if !lease.endpoint.Addr().Is4() || lease.endpoint.Port() == 0 || lease.lifetime < 5*time.Second {
 		deleteLease(request, lease.endpoint)
 		return udpLease{}, errors.New("gateway did not grant a usable public IPv4 mapping")
 	}
@@ -160,7 +164,7 @@ func requestNATPMP(ctx context.Context, gateway netip.AddrPort, local netip.Addr
 		}
 		external = netip.AddrFrom4([4]byte(reply[8:12]))
 		if !publicAddress(external) {
-			return udpLease{}, errors.New("gateway has no public IPv4 address")
+			return udpLease{}, ErrGatewayNotPublic
 		}
 	}
 	var request [12]byte

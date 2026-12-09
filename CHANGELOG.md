@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show the failed connection stage and observed cause in both launchers. Keep the direct tunnel open during brief network loss and restart the viewer when the peer responds again.
+
 - Added automatic UDP port mapping through PCP and NAT-PMP alongside UPnP. One direct invitation can carry several addresses, which the guest checks automatically. The guest initiates the tunnel handshake to avoid simultaneous attempts.
 
 - Moved bundled Sunshine to streaming base port `24060` to avoid conflicts with standard Sunshine ports. Direct invitations use the `eclipse2:` format.

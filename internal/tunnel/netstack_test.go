@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,11 @@ func openTestTunnel(t *testing.T) (testPeer, testPeer) {
 func openTestInvitation(t *testing.T, hostSocket *net.UDPConn, multiple bool) (testPeer, testPeer) {
 	t.Helper()
 	endpoint := hostSocket.LocalAddr().(*net.UDPAddr).AddrPort()
+	return openTestInvitationAt(t, hostSocket, endpoint, multiple)
+}
+
+func openTestInvitationAt(t *testing.T, hostSocket *net.UDPConn, endpoint netip.AddrPort, multiple bool) (testPeer, testPeer) {
+	t.Helper()
 	host := &HostListeners{paths: []hostPath{{socket: hostSocket, endpoint: endpoint}}}
 	t.Cleanup(host.Close)
 	if multiple {
@@ -76,6 +82,58 @@ func openTestInvitation(t *testing.T, hostSocket *net.UDPConn, multiple bool) (t
 		t.Fatal("unused host socket is still open")
 	}
 	return testPeer{vHostAddr, hostPeer.stack}, testPeer{vGuestAddr, guestStack}
+}
+
+func TestEncryptedPeerProbeRecoversAfterPacketLoss(t *testing.T) {
+	hostSocket := newLoopbackUDPConn(t)
+	proxy := newLoopbackUDPConn(t)
+	hostAddr := hostSocket.LocalAddr().(*net.UDPAddr).AddrPort()
+	proxyAddr := proxy.LocalAddr().(*net.UDPAddr).AddrPort()
+	var drop atomic.Bool
+	go func() {
+		var guest netip.AddrPort
+		buffer := make([]byte, 65536)
+		for {
+			n, from, err := proxy.ReadFromUDPAddrPort(buffer)
+			if err != nil {
+				return
+			}
+			target := guest
+			if from != hostAddr {
+				guest = from
+				target = hostAddr
+			}
+			if target.IsValid() && !drop.Load() {
+				_, _ = proxy.WriteToUDPAddrPort(buffer[:n], target)
+			}
+		}
+	}()
+
+	host, guest := openTestInvitationAt(t, hostSocket, proxyAddr, false)
+	if err := CheckPeer(t.Context(), host.net, true); err != nil {
+		t.Fatalf("host could not verify the guest before packet loss: %v", err)
+	}
+	drop.Store(true)
+	if err := CheckPeer(t.Context(), guest.net, false); err == nil {
+		t.Fatal("confirmed a peer while all UDP packets were dropped")
+	}
+	drop.Store(false)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for _, peer := range []struct {
+		stack *netstack.Net
+		host  bool
+	}{{host.net, true}, {guest.net, false}} {
+		for {
+			err := CheckPeer(ctx, peer.stack, peer.host)
+			if err == nil {
+				break
+			}
+			if ctx.Err() != nil {
+				t.Fatalf("existing tunnel did not recover: %v", err)
+			}
+		}
+	}
 }
 
 func TestUserspaceTunnel(t *testing.T) {

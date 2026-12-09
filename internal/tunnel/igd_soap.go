@@ -69,8 +69,11 @@ func (g igdService) mapUDP(ctx context.Context, local netip.Addr, port uint16) (
 		return netip.AddrPort{}, nil, fmt.Errorf("igd: decode GetExternalIPAddress: %w", err)
 	}
 	ext, err := netip.ParseAddr(strings.TrimSpace(res.ExternalIPAddress))
-	if err != nil || !ext.Is4() || !publicAddress(ext) {
+	if err != nil || !ext.Is4() {
 		return netip.AddrPort{}, nil, fmt.Errorf("igd: invalid external address %q", res.ExternalIPAddress)
+	}
+	if !publicAddress(ext) {
+		return netip.AddrPort{}, nil, ErrGatewayNotPublic
 	}
 	del := fmt.Sprintf(`<u:DeletePortMapping xmlns:u="%[1]s"><NewRemoteHost></NewRemoteHost>`+
 		`<NewExternalPort>%[2]d</NewExternalPort><NewProtocol>UDP</NewProtocol></u:DeletePortMapping>`, g.service, port)
