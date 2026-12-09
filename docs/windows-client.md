@@ -16,11 +16,11 @@ Use the status and **Остановить** action at the bottom of the window t
 
 ## Test a direct stream
 
-1. On the host, choose **Создать приглашение** on **Главная**. Eclipse starts the bundled Sunshine and opens the direct listener. Choose **Копировать** and send the full code beginning with `eclipse2:` to the guest.
+1. On the host, choose **Создать приглашение** on **Главная**. Eclipse starts the bundled Sunshine and prepares the invitation. Choose **Копировать** and send the full code to the guest.
 2. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная**. Paste the complete code and select the first-pairing option if Moonlight has never paired with this host.
 3. For the first connection, confirm pairing completion in Moonlight. Eclipse supplies the PIN and starts the selected app after the pairing dialog closes.
 
-Keep both Eclipse windows open during the test. Choose **Остановить** or press Esc in Eclipse to end an active session. The host needs a reachable UDP port through a public interface or a router with UPnP and a public WAN address. The [connection details](operations.md#use-direct-invitations) describe the behavior with IPv6 and CGNAT.
+Keep both Eclipse windows open during the test. Choose **Остановить** or press Esc in Eclipse to end an active session. The [self-contained invitation](operations.md#use-self-contained-direct-invitations) connects the guest directly to a reachable UDP port on the host.
 
 Bundled Sunshine uses base port `24060` and its local web interface is at `https://localhost:24061`. A separately installed Sunshine can keep its standard configuration. Physical Windows acceptance testing includes starting an Eclipse stream while the standard Sunshine service is running.
 

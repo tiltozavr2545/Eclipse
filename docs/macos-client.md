@@ -15,10 +15,10 @@ The status and **Остановить** action are available on every page.
 ## Test a stream
 
 1. On the host choose **Создать приглашение**. Eclipse starts its bundled Sunshine and opens the direct listener. Grant macOS capture and accessibility permissions if prompted.
-2. Copy the full invitation beginning with `eclipse2:` and share it with the guest.
+2. Copy the full invitation and share it with the guest.
 3. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная** and paste the full code. Select the first-pairing option if Moonlight has never paired with this host. Confirm pairing completion in Moonlight when prompted.
 
-The host needs a reachable incoming UDP path. The [connection details](operations.md#use-direct-invitations) describe router support, IPv6 and CGNAT.
+The [self-contained invitation](operations.md#use-self-contained-direct-invitations) connects the guest directly to a reachable UDP port on the host.
 
 Bundled Sunshine uses base port `24060` and its local web interface is at `https://localhost:24061`.
 

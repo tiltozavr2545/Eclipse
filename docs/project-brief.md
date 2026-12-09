@@ -2,11 +2,13 @@
 
 Eclipse packages Sunshine, Moonlight, and AmneziaWG into one application per supported architecture on each platform. Windows x64 and macOS 14.2 or later on Intel and Apple Silicon are targets for both hosting and joining a stream. The first release serves one host and one guest. Usability across Russian providers is a test objective. Direct connectivity depends on the participants' networks.
 
+An Eclipse session uses only the two desktop clients. The host client runs the invitation listener. Public signaling, STUN, and relay services are outside the product scope.
+
 ## Session flow
 
 1. The host selects Create session and shares the invitation code.
-2. The guest selects Connect and enters the code. The code carries the host endpoint, public key, and a one-time authorization secret. The guest contacts the embedded listener over UDP.
-3. Both peers check for a direct UDP path and verify the encrypted tunnel.
+2. The guest selects Connect and enters the code. The invitation carries the host endpoint for a direct connection to the host client's UDP listener.
+3. Both peers check for a direct UDP path and verify the encrypted tunnel using ephemeral keys and the shared invitation secret.
 4. The application opens the stream through the tunnel after Sunshine authorizes the Moonlight client. The guest selects resolution, frame rate, and bitrate. The host may enforce a bitrate limit.
 5. The desktop application closes the session and releases its resources when the local session ends. Recovery after a network interruption is planned.
 
@@ -19,5 +21,5 @@ The desktop launchers provide dedicated pages for invitations, manual IPv4 conne
 | Desktop application | Go helper with AppKit on macOS and Win32 on Windows |
 | Tunnel | AmneziaWG |
 | Streaming | Sunshine and Moonlight |
-| Incoming connectivity | Public IPv4 or IPv6, local UPnP forwarding |
+| Incoming connectivity | Public IPv4 or IPv6, or local UPnP forwarding |
 | Invitations | Embedded UDP listener in the host app |
