@@ -10,6 +10,8 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 )
 
+const BundledStreamPort = 24060
+
 // StartBridge exposes only the GameStream ports on loopback or inside the tunnel.
 func StartBridge(ctx context.Context, stack *netstack.Net, host bool) (func(), error) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -21,7 +23,7 @@ func StartBridge(ctx context.Context, stack *netstack.Net, host bool) (func(), e
 		}
 	}
 	loopback := netip.MustParseAddr("127.0.0.1")
-	for _, port := range []uint16{47984, 47989, 48010} {
+	for _, port := range []uint16{BundledStreamPort - 5, BundledStreamPort, BundledStreamPort + 21} {
 		osAddr := netip.AddrPortFrom(loopback, port)
 		tunnelAddr := netip.AddrPortFrom(vHostAddr, port)
 		var listener net.Listener
@@ -45,7 +47,7 @@ func StartBridge(ctx context.Context, stack *netstack.Net, host bool) (func(), e
 		sockets = append(sockets, listener)
 		go bridgeTCP(ctx, listener, dial)
 	}
-	for _, port := range []uint16{47998, 47999, 48000, 48002, 48010} {
+	for _, port := range []uint16{BundledStreamPort + 9, BundledStreamPort + 10, BundledStreamPort + 11, BundledStreamPort + 13, BundledStreamPort + 21} {
 		osAddr := netip.AddrPortFrom(loopback, port)
 		tunnelAddr := netip.AddrPortFrom(vHostAddr, port)
 		var inbound net.PacketConn

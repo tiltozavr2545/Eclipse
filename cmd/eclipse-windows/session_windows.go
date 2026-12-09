@@ -26,6 +26,10 @@ type session struct {
 	direct bool
 }
 
+func isDirectInvitation(line string) bool {
+	return strings.HasPrefix(line, "eclipse2:")
+}
+
 func startSession(path string, args []string, direct, host bool, invitation string, notify func(sessionEvent)) (*session, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, path, args...)
@@ -78,7 +82,7 @@ func startSession(path string, args []string, direct, host bool, invitation stri
 			scanner := bufio.NewScanner(output)
 			for scanner.Scan() {
 				line := scanner.Text()
-				if line == "READY" || (host && strings.HasPrefix(line, "eclipse1:")) {
+				if line == "READY" || (host && isDirectInvitation(line)) {
 					notify(sessionEvent{line: line})
 				}
 			}

@@ -18,13 +18,17 @@ func TestIPv6Invitation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	body, ok := strings.CutPrefix(line, "eclipse2:")
+	if !ok {
+		t.Fatal("missing eclipse2 prefix")
+	}
 	got, err := ParsePeerCode(line)
 	if err != nil || got != want {
 		t.Fatalf("IPv6 invitation round trip failed: %v", err)
 	}
-	for _, invalid := range []string{"eclipse1:", line + "=", line[:len(line)-1]} {
+	for _, invalid := range []string{"eclipse2:", "eclipse1:" + body, line + "=", line[:len(line)-1]} {
 		if _, err := ParsePeerCode(invalid); err == nil {
-			t.Fatal("accepted a malformed invitation")
+			t.Fatal("accepted an invalid invitation")
 		}
 	}
 }

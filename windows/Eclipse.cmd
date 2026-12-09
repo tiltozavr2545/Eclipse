@@ -56,7 +56,7 @@ goto menu
 
 :host
 pushd Sunshine
-start "" /wait sunshine.exe eclipse.conf
+start "" /wait sunshine.exe eclipse.conf port=24060
 popd
 goto menu
 

@@ -17,8 +17,8 @@ The platform launchers pass component paths and stream options to `eclipse-direc
 1. The host selects a public interface address, requests a temporary UPnP UDP mapping, or uses an explicitly forwarded endpoint supplied to the helper.
 2. The invitation includes the endpoint, an ephemeral X25519 public key and a random authorization secret. A single guest sends its public key directly to the host in an authenticated UDP message.
 3. The helper starts AmneziaWG on the same socket. It verifies an inner payload exchange before starting the GameStream bridge.
-4. The guest runs Moonlight against the local bridge at `127.0.0.1`. The host bridge forwards to its local Sunshine. The guest can pair first and choose the app, resolution, frame rate and bitrate.
+4. The guest runs Moonlight against the local bridge at `127.0.0.1:24060`. The host bridge forwards the GameStream port family based at `24060` to its local Sunshine. The guest can pair first and choose the app, resolution, frame rate and bitrate.
 
-The inner stack installs no system adapter, route or DNS settings. The system chooses the route for outer UDP packets. Verify direct connectivity with the intended VPN running. Keep Sunshine's administration interface local and limit host firewall exposure to the intended interface when running manual tests.
+The inner stack installs no system adapter, route or DNS settings. The system chooses the route for outer UDP packets. The invitation advertises the host's reachable tunnel UDP endpoint. The bundled Sunshine web interface runs locally at `https://localhost:24061` and stays outside the bridge. Verify direct connectivity with the intended VPN running and limit host firewall exposure to the intended interface when running manual tests.
 
 The macOS launcher also accepts the older server-issued invitation format and offers manual IPv4 pairing and playback. The compatible LAN server is a standalone diagnostic command. The direct invitation path is self-contained.

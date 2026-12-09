@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-const peerCodePrefix = "eclipse1:"
+const peerCodePrefix = "eclipse2:"
 
 // PeerCode is a compact, self-describing dial-in invitation:
-// endpoint, ephemeral host X25519 key, and a single-use authorization secret.
+// endpoint, ephemeral host X25519 key, and single-use authorization secret.
 type PeerCode struct {
 	Endpoint netip.AddrPort
 	HostKey  [32]byte
@@ -26,7 +26,7 @@ var maxPeerCodeLen = len(peerCodePrefix) + base64.RawURLEncoding.EncodedLen(1+16
 
 func zero(k [32]byte) bool { return k == [32]byte{} }
 
-// EncodePeerCode renders a PeerCode as "eclipse1:" + RawURL base64 of
+// EncodePeerCode renders "eclipse2:" followed by the RawURL base64 payload
 // [family][address][port BE][hostKey][secret].
 func EncodePeerCode(pc PeerCode) (string, error) {
 	addr := pc.Endpoint.Addr()
@@ -57,10 +57,10 @@ func EncodePeerCode(pc PeerCode) (string, error) {
 // canonical base64, nonzero port, unicast addresses, no zones, and no v4-mapped v6.
 func ParsePeerCode(s string) (PeerCode, error) {
 	var pc PeerCode
-	if len(s) > maxPeerCodeLen || !strings.HasPrefix(s, peerCodePrefix) {
+	body, ok := strings.CutPrefix(s, peerCodePrefix)
+	if !ok || len(s) > maxPeerCodeLen {
 		return pc, errPeerCode
 	}
-	body := s[len(peerCodePrefix):]
 	raw, err := base64.RawURLEncoding.DecodeString(body)
 	if err != nil || base64.RawURLEncoding.EncodeToString(raw) != body {
 		return pc, errPeerCode

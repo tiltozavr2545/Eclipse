@@ -41,7 +41,7 @@ From the guest, run the [TCP diagnostic](../scripts/Test-EclipsePeer.ps1) after 
 .\scripts\Test-EclipsePeer.ps1 -PeerAddress 10.77.0.1
 ```
 
-Compare the reported source address and interface to the guest's tunnel configuration. The default probe targets Sunshine TCP port 47984. Use `-SunshinePort` if it differs. Exit code 0 indicates TCP reachability only. Add the host tunnel address in Moonlight, pair with Sunshine, and verify video, audio, keyboard, mouse, and gamepad. Record the negotiated resolution, frame rate, bitrate, and whether hardware encoding and decoding are active.
+Compare the reported source address and interface to the guest's tunnel configuration. The default probe targets Sunshine TCP port 47984. For bundled Eclipse Sunshine, use `-SunshinePort 24055` and add the host tunnel address with `:24060` in Moonlight. Exit code 0 indicates TCP reachability only. Pair with Sunshine and verify video, audio, keyboard, mouse, and gamepad. Record the negotiated resolution, frame rate, bitrate, and whether hardware encoding and decoding are active.
 
 ## Validate direct connectivity
 
@@ -71,5 +71,7 @@ The host application opens an embedded UDP listener and starts its bundled Sunsh
 On the host, create an invitation. On the guest, paste the complete code. For a new Sunshine host, select first-time pairing and confirm completion in Moonlight. The bundled Sunshine receives the pairing PIN automatically. Eclipse starts the selected stream after closing the pairing window. On later visits, leave first-time pairing off.
 
 The embedded listener exchanges keys with the guest and carries the stream directly. It requires a working incoming UDP path on the host. A public IPv6 address may still need an inbound firewall rule and an IPv6-capable guest. If the router cannot map a public IPv4 port, or the host is behind CGNAT with no usable IPv6, the app cannot establish an Internet session. For an existing manual forwarding rule, use `eclipse-direct -host -endpoint public-ip:port` after launching Sunshine. Keep the helper terminal open for the duration of the session. Neither client uses external signaling or STUN in this flow.
+
+Direct invitations start with `eclipse2:` and use GameStream base port `24060`. When running `eclipse-direct -host` with an independently launched Sunshine, configure Sunshine with that base port before creating the invitation.
 
 Regular OS traffic continues to use its existing route and DNS. Only the GameStream ports are bridged over the userspace tunnel. Ordinary application exit releases any UPnP mapping created for the session.

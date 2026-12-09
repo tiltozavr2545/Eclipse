@@ -7,7 +7,7 @@ Eclipse requires macOS 14.2 or later. Use `Eclipse-macOS-x64.dmg` on Intel or `E
 | Page | Actions |
 | --- | --- |
 | **Главная** | Create an invitation to share your screen or enter a code from a host. |
-| **Ручное подключение** | Pair or stream using the host's IPv4 address over an existing LAN or tunnel. Use **Запустить Sunshine** to start the bundled host manually. |
+| **Ручное подключение** | Pair or stream over a LAN or existing tunnel. Enter the host's IPv4 address with `:24060` for Eclipse's bundled Sunshine, or enter just the address for a host on the standard Sunshine port. Use **Запустить Sunshine** to start the bundled host manually. |
 | **Настройки** | Choose the resolution, frame rate, bitrate, and Sunshine app for your next connection. Choices stay in effect while Eclipse is open. The default profile is 1920×1080 at 60 FPS, automatic bitrate, and Desktop. |
 
 The status and **Остановить** action are available on every page.
@@ -15,10 +15,12 @@ The status and **Остановить** action are available on every page.
 ## Test a stream
 
 1. On the host choose **Создать приглашение**. Eclipse starts its bundled Sunshine and opens the direct listener. Grant macOS capture and accessibility permissions if prompted.
-2. Copy the full invitation beginning with `eclipse1:` and share it with the guest.
+2. Copy the full invitation beginning with `eclipse2:` and share it with the guest.
 3. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная** and paste the full code. Select the first-pairing option if Moonlight has never paired with this host. Confirm pairing completion in Moonlight when prompted.
 
 The host needs a reachable incoming UDP path. The [connection details](operations.md#use-direct-invitations) describe router support, IPv6 and CGNAT.
+
+Bundled Sunshine uses base port `24060` and its local web interface is at `https://localhost:24061`.
 
 Sunshine can capture system audio via Audio Tap when Audio Sink is left blank. The bundled version does not support virtual gamepads on macOS. Confirm screen capture, audio and input permissions on the actual device. See the [Sunshine macOS notes](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2getting__started.html#macos-1).
 

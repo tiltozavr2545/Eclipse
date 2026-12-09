@@ -29,8 +29,21 @@ func validateIPv4(_ s: String) -> Bool {
     return inet_pton(AF_INET, s, &addr) == 1
 }
 
+func validateManualHost(_ host: String) -> Bool {
+    let parts = host.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+    guard let address = parts.first, validateIPv4(String(address)) else { return false }
+    if parts.count == 1 { return true }
+    let port = parts[1]
+    return port.utf8.allSatisfy { (48...57).contains($0) } && (UInt16(port) ?? 0) > 0
+}
+
+func isDirectInvitation(_ line: String) -> Bool {
+    line.hasPrefix("eclipse2:")
+}
+
 // The host dialog reads the helper's combined line bounded to this many bytes.
 let hostLineLimit = 512
+private let sunshineBasePort = 24060
 
 func isBase64URLCode(_ s: String) -> Bool {
     let bytes = Array(s.utf8)
@@ -395,7 +408,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return makePage([
             makeHeading("Ручное подключение"),
             makeHint("Укажи адрес компьютера в локальной сети или существующем туннеле."),
-            makeRow("Хост (IPv4)", hostField),
+            makeRow("Хост (IPv4[:порт])", hostField),
             actions
         ])
     }
@@ -479,7 +492,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             setStatus("Вставь полную строку приглашения.")
             return
         }
-        if invitationLine.hasPrefix("eclipse1:") {
+        if isDirectInvitation(invitationLine) {
             joinInternet(invitationLine, pair: first.state == .on)
             return
         }
@@ -573,7 +586,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func startButton(_ sender: Any?) {
         let host = currentHost()
-        guard validateIPv4(host) else { setStatus("Ошибка: недействительный IPv4-адрес"); return }
+        guard validateManualHost(host) else { setStatus("Введи IPv4-адрес с портом или без него."); return }
         guard let moonlight = findMoonlight() else { setStatus("В пакете Eclipse отсутствует компонент стрима."); return }
 
         let app = currentApp()
@@ -584,7 +597,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func pairButton(_ sender: Any?) {
         let host = currentHost()
-        guard validateIPv4(host) else { setStatus("Ошибка: недействительный IPv4-адрес"); return }
+        guard validateManualHost(host) else { setStatus("Введи IPv4-адрес с портом или без него."); return }
         guard let moonlight = findMoonlight() else { setStatus("В пакете Eclipse отсутствует компонент стрима."); return }
 
         let args = pairArgs(host)
@@ -624,8 +637,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard process == nil, hostedInvitation == nil, invitationTask == nil else { return }
         do {
             let host = try prepareSunshine()
-            launch(host.executable.path, args: [host.config.path],
-                   statusRunning: "Sunshine запущен. Для настройки открой https://localhost:47990.",
+            launch(host.executable.path, args: [host.config.path, "port=\(sunshineBasePort)"],
+                   statusRunning: "Sunshine запущен. Для настройки открой https://localhost:\(sunshineBasePort + 1).",
                    directoryOverride: host.directory, environment: host.environment, component: "Sunshine")
         } catch {
             setStatus("Не удалось подготовить Sunshine.")
@@ -680,7 +693,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if line == "READY" {
                 owner.hostedInvitationDetails = nil
                 owner.setStatus("Гость подключился. Трансляция готова.")
-            } else if line.hasPrefix("eclipse1:") {
+            } else if isDirectInvitation(line) {
                 owner.hostedInvitationDetails = line
                 owner.setStatus("Одноразовый код готов.")
                 owner.showHostedInvitation(line)
@@ -853,6 +866,10 @@ func runSelfTests() {
     precondition(!validateIPv4(""), "empty accepted as IPv4")
     precondition(!validateIPv4("192.168.1"), "short IPv4 accepted")
     precondition(!validateIPv4("192.168.1.1.1"), "long IPv4 accepted")
+    precondition(validateManualHost("192.168.1.1"), "manual address without a port rejected")
+    precondition(validateManualHost("192.168.1.1:24060"), "manual address with port rejected")
+    precondition(!validateManualHost("192.168.1.1:0"), "zero port accepted")
+    precondition(!validateManualHost("192.168.1.1:65536"), "out-of-range port accepted")
 
     // Combined invitation line: origin, one ASCII space, one-time code
     let code43 = String(repeating: "A", count: 43)

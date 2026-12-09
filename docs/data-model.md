@@ -4,7 +4,7 @@
 
 | Data | Lifetime |
 | --- | --- |
-| Host invitation | Endpoint, ephemeral X25519 public key and random authorization secret. The host accepts one guest during the five-minute invitation window. |
+| Host invitation | An `eclipse2:` code containing the tunnel UDP endpoint, ephemeral X25519 public key and random authorization secret. The host accepts one guest during the five-minute invitation window. |
 | Guest identity | An ephemeral X25519 key pair generated for the join attempt. The host receives the public key in the authenticated UDP message. |
 | Peer state | In-memory AmneziaWG configuration, connection probe and GameStream bridge sockets. The helper owns these through the local session. |
 | Component settings | Sunshine settings and certificates and Moonlight pairing records are stored by the respective components for later sessions. |

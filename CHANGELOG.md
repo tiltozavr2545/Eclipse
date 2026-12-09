@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Moved bundled Sunshine to streaming base port `24060` to avoid conflicts with standard Sunshine ports. Direct invitations use the `eclipse2:` format.
+
 - Added a native Windows window with invitation, manual connection and stream settings pages. Windows shortcuts now open the graphical launcher.
 
 - Redesigned the macOS window around invitation hosting and joining, with separate manual connection and stream settings pages and a shared session status.

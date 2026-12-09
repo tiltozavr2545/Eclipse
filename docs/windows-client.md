@@ -9,18 +9,20 @@ The package includes Sunshine 2026.914, Moonlight 6.2.0, and the shared AmneziaW
 | Page | Actions |
 | --- | --- |
 | **Главная** | Create an invitation to share your screen or enter a code from a host. |
-| **Ручное подключение** | Pair or stream using the host's IPv4 address over an existing LAN or tunnel, or start a bundled component manually. |
+| **Ручное подключение** | Pair or stream over a LAN or existing tunnel, or start a bundled component manually. Enter the host's IPv4 address with `:24060` for Eclipse's bundled Sunshine, or enter just the address for a host on the standard Sunshine port. |
 | **Настройки** | Choose the resolution, frame rate, bitrate, and Sunshine app for your next connection. Choices stay in effect while Eclipse is open. The default profile is 1920×1080 at 60 FPS, automatic bitrate, and Desktop. |
 
 Use the status and **Остановить** action at the bottom of the window to monitor or end the session.
 
 ## Test a direct stream
 
-1. On the host, choose **Создать приглашение** on **Главная**. Eclipse starts the bundled Sunshine and opens the direct listener. Choose **Копировать** and send the full code beginning with `eclipse1:` to the guest.
+1. On the host, choose **Создать приглашение** on **Главная**. Eclipse starts the bundled Sunshine and opens the direct listener. Choose **Копировать** and send the full code beginning with `eclipse2:` to the guest.
 2. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная**. Paste the complete code and select the first-pairing option if Moonlight has never paired with this host.
 3. For the first connection, confirm pairing completion in Moonlight. Eclipse supplies the PIN and starts the selected app after the pairing dialog closes.
 
 Keep both Eclipse windows open during the test. Choose **Остановить** or press Esc in Eclipse to end an active session. The host needs a reachable UDP port through a public interface or a router with UPnP and a public WAN address. The [connection details](operations.md#use-direct-invitations) describe the behavior with IPv6 and CGNAT.
+
+Bundled Sunshine uses base port `24060` and its local web interface is at `https://localhost:24061`. A separately installed Sunshine can keep its standard configuration. Physical Windows acceptance testing includes starting an Eclipse stream while the standard Sunshine service is running.
 
 For 4K/60 testing, select 3840×2160 and 60 FPS in **Настройки**. Keep the bitrate within the sustained upload capacity of the host and download capacity of the guest. Use Moonlight's statistics overlay to record actual FPS, network packet loss, and decoder latency. Test hardware encoding and decoding on the intended machines.
 

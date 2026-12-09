@@ -134,8 +134,9 @@ func run() error {
 		<-ctx.Done()
 		return nil
 	}
+	viewerHost := net.JoinHostPort("127.0.0.1", strconv.Itoa(tunnel.BundledStreamPort))
 	if *pair {
-		if err := runViewer(ctx, *moonlight, *viewerDir, []string{"pair", "--pin", pairingPIN(code), "127.0.0.1"}); err != nil {
+		if err := runViewer(ctx, *moonlight, *viewerDir, []string{"pair", "--pin", pairingPIN(code), viewerHost}); err != nil {
 			return err
 		}
 	}
@@ -147,7 +148,7 @@ func run() error {
 			args = append(args, option.name, option.value)
 		}
 	}
-	args = append(args, "--", "127.0.0.1", *app)
+	args = append(args, "--", viewerHost, *app)
 	return runViewer(ctx, *moonlight, *viewerDir, args)
 }
 
@@ -183,15 +184,17 @@ func runViewer(ctx context.Context, path, dir string, args []string) error {
 }
 
 func startSunshine(ctx context.Context, path, dir, config, pin string, cancel context.CancelFunc) (func(), error) {
-	const service = "127.0.0.1:47989"
+	port := strconv.Itoa(tunnel.BundledStreamPort)
+	service := net.JoinHostPort("127.0.0.1", port)
 	if connection, err := net.DialTimeout("tcp4", service, 250*time.Millisecond); err == nil {
 		_ = connection.Close()
-		return nil, errors.New("Sunshine is already running; close it before creating an invitation")
+		return nil, fmt.Errorf("Eclipse streaming port %s is already in use", port)
 	}
 	args := []string{"-0"}
 	if config != "" {
 		args = append(args, config)
 	}
+	args = append(args, "port="+port)
 	command, err := component(ctx, path, dir, args)
 	if err != nil {
 		return nil, err

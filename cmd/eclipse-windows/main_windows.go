@@ -254,7 +254,7 @@ func (l *launcher) build() {
 	l.label(manual, "Ручное подключение", 216, 24, 476, 34, l.heading, false)
 	l.label(manual, "Укажи адрес компьютера в локальной сети или существующем туннеле.",
 		216, 76, 476, 22, l.small, false)
-	l.label(manual, "Хост (IPv4)", 216, 111, 143, 24, l.font, false)
+	l.label(manual, "Хост (IPv4[:порт])", 216, 111, 143, 24, l.font, false)
 	l.ip = l.edit(manual, "", 370, 106, 322, false)
 	ipHint := wide("192.168.1.1")
 	sendMessage.Call(l.ip, 0x1501, 0, uintptr(unsafe.Pointer(ipHint))) // EM_SETCUEBANNER
@@ -376,8 +376,8 @@ func (l *launcher) launchAction(id int) {
 			true, true, "", "Запускаю Sunshine и создаю приглашение…")
 	case acceptInvite:
 		code := strings.TrimSpace(controlText(l.joinCode))
-		if !strings.HasPrefix(code, "eclipse1:") || strings.ContainsAny(code, "\r\n") {
-			setText(l.status, "Вставь полный код приглашения, начиная с eclipse1:.")
+		if !isDirectInvitation(code) || strings.ContainsAny(code, "\r\n") {
+			setText(l.status, "Вставь полный код приглашения.")
 			setFocus.Call(l.joinCode)
 			return
 		}
@@ -392,21 +392,23 @@ func (l *launcher) launchAction(id int) {
 			l.showPage(home)
 		}
 	case connectIP, pairIP:
-		host, err := netip.ParseAddr(strings.TrimSpace(controlText(l.ip)))
-		if err != nil || !host.Is4() {
-			setText(l.status, "Введи действительный IPv4-адрес.")
+		host := strings.TrimSpace(controlText(l.ip))
+		address, _ := netip.ParseAddr(host)
+		endpoint, _ := netip.ParseAddrPort(host)
+		if !address.Is4() && !(endpoint.Addr().Is4() && endpoint.Port() != 0) {
+			setText(l.status, "Введи IPv4-адрес с портом или без него.")
 			setFocus.Call(l.ip)
 			return
 		}
 		if id == pairIP {
-			l.launch(moonlight, []string{"pair", host.String()}, false, false, "", "Запускаю сопряжение Moonlight…")
+			l.launch(moonlight, []string{"pair", host}, false, false, "", "Запускаю сопряжение Moonlight…")
 			return
 		}
 		args := append([]string{"stream"}, l.streamSettings("--")...)
-		args = append(args, "--", host.String(), app)
+		args = append(args, "--", host, app)
 		l.launch(moonlight, args, false, false, "", "Подключаю Moonlight…")
 	case startSunshine:
-		l.launch(sunshine, []string{"eclipse.conf"}, false, false, "", "Sunshine запущен.")
+		l.launch(sunshine, []string{"eclipse.conf", "port=24060"}, false, false, "", "Sunshine запущен.")
 	case startMoonlight:
 		l.launch(moonlight, nil, false, false, "", "Moonlight запущен.")
 	}
