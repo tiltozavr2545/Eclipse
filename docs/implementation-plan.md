@@ -4,7 +4,7 @@
 - [x] Use the shared direct helper in the Windows and macOS launchers, with host, guest, pairing and stream settings on both platforms.
 - [x] Maintain installers for Windows x64, macOS Intel and macOS Apple Silicon and run Go checks from the repository root.
 - [x] Cover local invitation exchange, AmneziaWG payload transfer, TCP and UDP forwarding and router mapping behavior with automated tests.
-- [x] Give the macOS launcher separate invitation, manual connection and settings pages.
+- [x] Give both desktop launchers separate invitation, manual connection and settings pages.
 - [ ] **Manual streaming baseline.** Use two Windows PCs and a known tunnel path to verify Sunshine, Moonlight, audio and input independently of invitation automation. Follow the [runbook](operations.md#validate-the-first-milestone).
 - [ ] **Installer and session lifecycle.** On clean systems, verify installation, initial pairing, repeat connections and removal. Check that normal exit, partial startup and interruption release component processes, ports and router mappings.
 - [ ] **Direct connectivity.** Check public IPv4, mapped IPv4 and IPv6 on separate networks. Exercise expired invitations, a second guest, unavailable incoming UDP and operation with a full-tunnel VPN.

@@ -1,18 +1,28 @@
 # Eclipse for Windows
 
-Run `Eclipse-Setup.exe` on Windows 11 x64. The installer places the components in `%LOCALAPPDATA%\Programs\Eclipse` and creates an Eclipse shortcut in the Start menu. Select the desktop shortcut in the component list if you want one. Launch Eclipse from either shortcut.
+Run `Eclipse-Setup.exe` on Windows 11 x64. The installer places the components in `%LOCALAPPDATA%\Programs\Eclipse` and creates an Eclipse shortcut in the Start menu. Select the desktop shortcut in the component list if you want one. Both shortcuts open the graphical launcher, `Eclipse.exe`. The installer updates existing Eclipse shortcuts when upgrading.
 
 The package includes Sunshine 2026.914, Moonlight 6.2.0, and the shared AmneziaWG userspace helper. It also includes the official AmneziaWG 3.1.0 MSI for the manual tunnel baseline. The installer leaves the MSI available for manual use and installs no separate service. Remove Eclipse from **Settings → Apps → Installed apps**. The uninstaller removes the bundled files and its shortcuts while leaving separately created data.
 
+## Find your way around
+
+| Page | Actions |
+| --- | --- |
+| **Главная** | Create an invitation to share your screen or enter a code from a host. |
+| **Ручное подключение** | Pair or stream using the host's IPv4 address over an existing LAN or tunnel, or start a bundled component manually. |
+| **Настройки** | Choose the resolution, frame rate, bitrate, and Sunshine app for your next connection. Choices stay in effect while Eclipse is open. The default profile is 1920×1080 at 60 FPS, automatic bitrate, and Desktop. |
+
+Use the status and **Остановить** action at the bottom of the window to monitor or end the session.
+
 ## Test a direct stream
 
-1. On the host, choose **Create invitation**. Eclipse starts the bundled Sunshine and opens the direct listener. Copy the full code beginning with `eclipse1:` and send it to the guest.
-2. On the guest, select **Stream settings** to adjust resolution, frame rate or bitrate. Choose **Paste invitation** and indicate whether this is the first pairing with the host. Press Enter for Desktop or enter a Sunshine app name, then paste the complete code.
+1. On the host, choose **Создать приглашение** on **Главная**. Eclipse starts the bundled Sunshine and opens the direct listener. Choose **Копировать** and send the full code beginning with `eclipse1:` to the guest.
+2. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная**. Paste the complete code and select the first-pairing option if Moonlight has never paired with this host.
 3. For the first connection, confirm pairing completion in Moonlight. Eclipse supplies the PIN and starts the selected app after the pairing dialog closes.
 
-Keep both Eclipse windows open during the test. The host needs a reachable UDP port through a public interface or a router with UPnP and a public WAN address. The [connection details](operations.md#use-direct-invitations) describe the behavior with IPv6 and CGNAT.
+Keep both Eclipse windows open during the test. Choose **Остановить** or press Esc in Eclipse to end an active session. The host needs a reachable UDP port through a public interface or a router with UPnP and a public WAN address. The [connection details](operations.md#use-direct-invitations) describe the behavior with IPv6 and CGNAT.
 
-For 4K/60 testing, select 2160p and 60 FPS in **Stream settings**. Keep the bitrate within the sustained upload capacity of the host and download capacity of the guest. Use Moonlight's statistics overlay to record actual FPS, network packet loss, and decoder latency. Test hardware encoding and decoding on the intended machines.
+For 4K/60 testing, select 3840×2160 and 60 FPS in **Настройки**. Keep the bitrate within the sustained upload capacity of the host and download capacity of the guest. Use Moonlight's statistics overlay to record actual FPS, network packet loss, and decoder latency. Test hardware encoding and decoding on the intended machines.
 
 The direct helper limits the Moonlight packet size to 1088 bytes and the tunnel MTU to 1200 bytes to leave room for encryption and IP headers. The optional loopback load test drives both UDP bridges at 80 Mbps. Run `ECLIPSE_STREAM_LOAD_TEST=1 go test -v -run TestStreamUDPLoad ./internal/tunnel` from the repository root. It measures packet delivery without encoding, decoding, or a real Internet path.
 

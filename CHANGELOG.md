@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a native Windows window with invitation, manual connection and stream settings pages. Windows shortcuts now open the graphical launcher.
+
 - Redesigned the macOS window around invitation hosting and joining, with separate manual connection and stream settings pages and a shared session status.
 
 - Raised the macOS minimum to 14.2 and added separate Intel and Apple Silicon DMGs with Moonlight 6.2.0 and Sunshine 2026.914.233613.

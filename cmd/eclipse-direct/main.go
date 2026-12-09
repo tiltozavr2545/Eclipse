@@ -164,6 +164,7 @@ func component(ctx context.Context, path, dir string, args []string) (*exec.Cmd,
 		dir = filepath.Dir(absolute)
 	}
 	command := exec.CommandContext(ctx, absolute, args...)
+	configureComponent(command)
 	command.Dir = dir
 	command.Stdout, command.Stderr = os.Stderr, os.Stderr
 	return command, nil

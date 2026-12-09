@@ -2,7 +2,8 @@
 
 | Path | Responsibility |
 | --- | --- |
-| [`windows/`](../windows/) | Console launcher, Sunshine configuration and NSIS installer |
+| [`cmd/eclipse-windows/`](../cmd/eclipse-windows/) | Native Windows launcher |
+| [`windows/`](../windows/) | Sunshine configuration and NSIS installer |
 | [`macos/`](../macos/) | AppKit launcher, component paths and macOS permissions |
 | [`cmd/eclipse-direct/`](../cmd/eclipse-direct/) | Shared session entry point, component startup, pairing, playback and teardown |
 | [`internal/tunnel/`](../internal/tunnel/) | Invitation exchange, endpoint selection, AmneziaWG peer setup and GameStream socket forwarding |

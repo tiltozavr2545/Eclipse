@@ -16,8 +16,7 @@ SetCompressor /SOLID zlib
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Eclipse.cmd"
-!define MUI_FINISHPAGE_RUN_FUNCTION LaunchEclipse
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Eclipse.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить Eclipse"
 !insertmacro MUI_PAGE_FINISH
@@ -34,17 +33,17 @@ Function .onInit
   SetRegView 64
 FunctionEnd
 
-Function LaunchEclipse
-  SetOutPath "$INSTDIR"
-  Exec '"$SYSDIR\cmd.exe" /D /C ""$INSTDIR\Eclipse.cmd""'
-FunctionEnd
-
 Section "Eclipse" Main
   SectionIn RO
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD_DIR}/*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Eclipse.lnk" "$SYSDIR\cmd.exe" '/D /C ""$INSTDIR\Eclipse.cmd""' "$INSTDIR\eclipse.ico"
+  CreateShortcut "$SMPROGRAMS\Eclipse.lnk" "$INSTDIR\Eclipse.exe" "" "$INSTDIR\eclipse.ico"
+  ReadRegDWORD $0 HKCU "${UNINSTALL_KEY}" "DesktopShortcut"
+  ${If} $0 == 1
+  ${AndIf} ${FileExists} "$DESKTOP\Eclipse.lnk"
+    CreateShortcut "$DESKTOP\Eclipse.lnk" "$INSTDIR\Eclipse.exe" "" "$INSTDIR\eclipse.ico"
+  ${EndIf}
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Eclipse"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\eclipse.ico"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
@@ -57,7 +56,7 @@ SectionEnd
 Section /o "Ярлык на рабочем столе" DesktopShortcut
   SetOutPath "$INSTDIR"
   ClearErrors
-  CreateShortcut "$DESKTOP\Eclipse.lnk" "$SYSDIR\cmd.exe" '/D /C ""$INSTDIR\Eclipse.cmd""' "$INSTDIR\eclipse.ico"
+  CreateShortcut "$DESKTOP\Eclipse.lnk" "$INSTDIR\Eclipse.exe" "" "$INSTDIR\eclipse.ico"
   ${IfNot} ${Errors}
     WriteRegDWORD HKCU "${UNINSTALL_KEY}" "DesktopShortcut" 1
   ${EndIf}
@@ -75,6 +74,7 @@ Section "Uninstall"
   ${EndIf}
   Delete "$SMPROGRAMS\Eclipse.lnk"
   Delete "$INSTDIR\Uninstall.exe"
+  Delete "$INSTDIR\Eclipse.cmd"
   !include "${UNINSTALL_MANIFEST}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   RMDir "$INSTDIR"

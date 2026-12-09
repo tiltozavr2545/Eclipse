@@ -29,13 +29,13 @@ unzip -q "$work/$moonlight" -d "$payload/Moonlight"
 test -s "$payload/Sunshine/sunshine.exe"
 test -s "$payload/Moonlight/Moonlight.exe"
 cp "$work/$awg" "$payload/AmneziaWG/"
-cp "$root/windows/Eclipse.cmd" "$payload/"
 cp "$root/assets/eclipse.ico" "$payload/"
 cp "$root/windows/sunshine.conf" "$payload/Sunshine/eclipse.conf"
 cp "$root/docs/windows-client.md" "$payload/Readme.md"
 (cd "$root"
   export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
   go build -trimpath -o "$payload/eclipse-direct.exe" ./cmd/eclipse-direct
+  go build -trimpath -ldflags=-H=windowsgui -o "$payload/Eclipse.exe" ./cmd/eclipse-windows
   awg_module="$(go list -m -f '{{.Dir}}' github.com/amnezia-vpn/amneziawg-go/v3)"
   cp "$awg_module/LICENSE" "$payload/AmneziaWG/AmneziaWG-Go-LICENSE.txt"
 )
