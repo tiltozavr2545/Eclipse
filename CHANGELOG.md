@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix delayed invitation codes on macOS and show them in place of the Create button with a Copy action. Hide the compact Stop button when there is no session to stop.
 - Restore media forwarding when Moonlight reconnects after packet loss, keep invitation-mode Sunshine on loopback, and allow Sunshine to shut down normally.
 - Renew UPnP port mappings before they expire and include additional public addresses of either family in direct invitations.
 

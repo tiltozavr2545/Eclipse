@@ -10,7 +10,7 @@ Eclipse requires macOS 14.2 or later. Use `Eclipse-macOS-x64.dmg` on Intel or `E
 | **Ручное подключение** | Pair or stream over a LAN or existing tunnel. Enter the host's IPv4 address with `:24060` for Eclipse's bundled Sunshine, or enter just the address for a host on the standard Sunshine port. Use **Запустить Sunshine** to start the bundled host manually. |
 | **Настройки** | Choose the resolution, frame rate, bitrate, and Sunshine app for your next connection. Choices stay in effect while Eclipse is open. The default profile is 1920×1080 at 60 FPS, automatic bitrate, and Desktop. |
 
-The status and **Остановить** action are available on every page.
+The status is available on every page. **Остановить** appears while a session can be stopped.
 
 ## Sunshine web login
 
@@ -19,7 +19,7 @@ Eclipse creates the local Sunshine login on the first host startup and waits up 
 ## Test a stream
 
 1. On the host choose **Создать приглашение**. Eclipse starts its bundled Sunshine and opens the direct listener. Grant macOS capture and accessibility permissions if prompted.
-2. Copy the full invitation and share it with the guest.
+2. The invitation replaces **Создать приглашение** as soon as the host is ready. Use **Копировать** to share the full code. The guest has five minutes to connect. The code clears when a guest connects, the invitation expires, or the host stops the session.
 3. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная** and paste the full code. Select the first-pairing option if Moonlight has never paired with this host. Confirm pairing completion in Moonlight when prompted.
 
 The [self-contained invitation](operations.md#use-self-contained-direct-invitations) connects the guest directly to a reachable UDP port on the host.

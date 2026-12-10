@@ -41,9 +41,32 @@ func isDirectInvitation(_ line: String) -> Bool {
     line.hasPrefix("eclipse2:")
 }
 
-// The host dialog reads the helper's combined line bounded to this many bytes.
+// Bound each line from the session helper and each submitted invitation.
 let hostLineLimit = 512
 private let sunshineBasePort = 24060
+
+private func readSessionLines(from reader: FileHandle, onLine: (String) -> Void) {
+    var chunk = [UInt8](repeating: 0, count: hostLineLimit)
+    var line = Data()
+    var oversized = false
+    while true {
+        // A single pipe read delivers short messages without waiting for a full buffer or EOF.
+        let count = Darwin.read(reader.fileDescriptor, &chunk, hostLineLimit)
+        if count < 0 && errno == EINTR { continue }
+        guard count > 0 else { return }
+        for byte in chunk.prefix(count) {
+            if byte == 10 {
+                if !oversized { onLine(String(decoding: line, as: UTF8.self)) }
+                line.removeAll(keepingCapacity: true)
+                oversized = false
+            } else if line.count < hostLineLimit {
+                line.append(byte)
+            } else {
+                oversized = true
+            }
+        }
+    }
+}
 
 private struct SunshineLogin: Decodable {
     let username: String
@@ -127,8 +150,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var hostedInvitation: Process?
     private var hostedInvitationInput: FileHandle?
-    private var hostedInvitationDetails: String?
     private var hostedInvitationFailure: String?
+    private var stoppingProcess = false
+
+    private var createInvitationButton: NSButton!
+    private var hostedInvitationCode: NSTextField!
+    private var hostedInvitationRow: NSStackView!
+    private var sessionStopButton: NSButton!
 
     private var activePage: Page = .home
     private var sideButtons: [NSButton] = []
@@ -201,13 +229,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusLabel = makeHint("Готово к подключению")
         statusLabel.maximumNumberOfLines = 3
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let stopButton = makeButton("Остановить", action: #selector(stopButton(_:)), keyEquivalent: "\u{1b}")
-        let footer = NSView()
-        let footerControls: [NSView] = [statusLabel, stopButton]
-        for control in footerControls {
-            control.translatesAutoresizingMaskIntoConstraints = false
-            footer.addSubview(control)
-        }
+        sessionStopButton = makeButton("Остановить", action: #selector(stopButton(_:)), keyEquivalent: "\u{1b}")
+        sessionStopButton.controlSize = .small
+        sessionStopButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        sessionStopButton.setContentHuggingPriority(.required, for: .horizontal)
+        sessionStopButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        statusLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let footer = NSStackView(views: [statusLabel, sessionStopButton])
+        footer.orientation = .horizontal
+        footer.alignment = .centerY
+        footer.distribution = .fill
+        footer.spacing = 12
         let divider = makeSeparator()
         for view in [sidebar, divider, footer] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -224,15 +256,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             divider.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             divider.bottomAnchor.constraint(equalTo: footer.topAnchor),
-            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            footer.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            footer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
             footer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            footer.heightAnchor.constraint(equalToConstant: 58),
-            statusLabel.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 20),
-            statusLabel.trailingAnchor.constraint(equalTo: stopButton.leadingAnchor, constant: -20),
-            statusLabel.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-            stopButton.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -20),
-            stopButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor)
+            footer.heightAnchor.constraint(equalToConstant: 44)
         ])
         for page in Page.allCases {
             guard let view = pageViews[page] else { continue }
@@ -246,6 +273,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             ])
         }
 
+        updateSessionControls()
         showPage(.home)
         w.center()
         return w
@@ -349,26 +377,60 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Home page
 
     private func buildHomePage() -> NSView {
-        let create = makeButton("Создать приглашение", action: #selector(createInvite(_:)))
-        create.contentTintColor = Palette.accent
-        create.isEnabled = sunshineAvailable
+        let hostActions = makeHostActions()
         let hostHint = sunshineAvailable
             ? "Отправь приглашение гостю, чтобы показать экран этого компьютера."
             : "Для трансляции нужен Sunshine из установочного пакета Eclipse."
+        let hostPanel = makeInvitationPanel("Показать свой экран", hint: hostHint, action: hostActions)
+        hostActions.widthAnchor.constraint(equalTo: hostPanel.widthAnchor, constant: -32).isActive = true
         let join = makeButton("Ввести код приглашения", action: #selector(resolveInvite(_:)))
 
         return makePage([
             makeHeading("Трансляция"),
-            makeInvitationPanel("Показать свой экран", hint: hostHint, button: create),
+            hostPanel,
             makeInvitationPanel("Подключиться к другому компьютеру",
-                                hint: "Вставь код, полученный от хоста.", button: join)
+                                hint: "Вставь код, полученный от хоста.", action: join)
         ])
     }
 
-    private func makeInvitationPanel(_ title: String, hint: String, button: NSButton) -> NSView {
+    private func makeHostActions() -> NSView {
+        createInvitationButton = makeButton("Создать приглашение", action: #selector(createInvite(_:)))
+        createInvitationButton.contentTintColor = Palette.accent
+        hostedInvitationCode = makeField(placeholder: "")
+        hostedInvitationCode.isEditable = false
+        hostedInvitationCode.isSelectable = true
+        hostedInvitationCode.cell?.usesSingleLineMode = true
+        hostedInvitationCode.lineBreakMode = .byTruncatingTail
+        hostedInvitationCode.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        hostedInvitationCode.setAccessibilityLabel("Код приглашения")
+        hostedInvitationCode.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let copy = makeButton("Копировать", action: #selector(copyInvite(_:)))
+        copy.setContentHuggingPriority(.required, for: .horizontal)
+        copy.setContentCompressionResistancePriority(.required, for: .horizontal)
+        hostedInvitationRow = NSStackView(views: [hostedInvitationCode, copy])
+        hostedInvitationRow.orientation = .horizontal
+        hostedInvitationRow.alignment = .centerY
+        hostedInvitationRow.distribution = .fill
+        hostedInvitationRow.spacing = 8
+
+        let actions = NSView()
+        let controls: [NSView] = [createInvitationButton, hostedInvitationRow]
+        for view in controls {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            actions.addSubview(view)
+            view.leadingAnchor.constraint(equalTo: actions.leadingAnchor).isActive = true
+            view.centerYAnchor.constraint(equalTo: actions.centerYAnchor).isActive = true
+        }
+        actions.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        hostedInvitationRow.trailingAnchor.constraint(equalTo: actions.trailingAnchor).isActive = true
+        return actions
+    }
+
+    private func makeInvitationPanel(_ title: String, hint: String, action: NSView) -> NSView {
         let heading = NSTextField(labelWithString: title)
         heading.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
-        let panel = NSStackView(views: [heading, makeHint(hint), button])
+        let panel = NSStackView(views: [heading, makeHint(hint), action])
         panel.orientation = .vertical
         panel.alignment = .leading
         panel.spacing = 8
@@ -469,6 +531,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func setStatus(_ msg: String) {
         statusLabel.stringValue = msg
+        updateSessionControls()
+    }
+
+    private func updateSessionControls() {
+        let hasCode = !hostedInvitationCode.stringValue.isEmpty
+        let idle = hostedInvitation == nil && invitationTask == nil && process == nil
+        let canStop = hostedInvitationInput != nil || invitationTask != nil || (process != nil && !stoppingProcess)
+        createInvitationButton.isHidden = hasCode
+        createInvitationButton.isEnabled = idle && sunshineAvailable
+        hostedInvitationRow.isHidden = !hasCode
+        sessionStopButton.isHidden = !canStop
     }
 
     // MARK: Actions
@@ -569,21 +642,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         task.standardInput = input
         task.standardOutput = output
         task.standardError = FileHandle.nullDevice
-        hostedInvitation = task
-        hostedInvitationInput = input.fileHandleForWriting
         do {
             try task.run()
-            try input.fileHandleForWriting.write(contentsOf: Data((invitation + "\n").utf8))
-            setStatus("Устанавливаю прямое соединение…")
         } catch {
-            if task.isRunning { task.terminate() }
-            closeHostedInvitation()
             setStatus("Не удалось запустить интернет-подключение.")
             return
         }
+        hostedInvitation = task
+        hostedInvitationInput = input.fileHandleForWriting
         readSessionOutput(output, from: task) { owner, line in
             guard line == "READY" else { return }
             owner.setStatus("Прямое соединение установлено. Запускаю Moonlight…")
+        }
+        do {
+            try input.fileHandleForWriting.write(contentsOf: Data((invitation + "\n").utf8))
+            setStatus("Устанавливаю прямое соединение…")
+        } catch {
+            closeHostedInvitation()
+            setStatus("Не удалось запустить интернет-подключение.")
         }
     }
 
@@ -687,10 +763,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func createInvite(_ sender: Any?) {
-        if let details = hostedInvitationDetails {
-            showHostedInvitation(details)
-            return
-        }
         guard hostedInvitation == nil, invitationTask == nil, process == nil else {
             setStatus("Заверши текущий стрим перед созданием приглашения.")
             return
@@ -720,24 +792,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         task.standardInput = input
         task.standardOutput = output
         task.standardError = FileHandle.nullDevice
-        hostedInvitation = task
-        hostedInvitationInput = input.fileHandleForWriting
         do {
             try task.run()
-            setStatus("Проверяю доступность порта и запускаю Sunshine…")
         } catch {
-            closeHostedInvitation()
             setStatus("Не удалось создать приглашение.")
             return
         }
+        hostedInvitation = task
+        hostedInvitationInput = input.fileHandleForWriting
+        setStatus("Проверяю доступность порта и запускаю Sunshine…")
         readSessionOutput(output, from: task) { owner, line in
             if line == "READY" {
-                owner.hostedInvitationDetails = nil
+                owner.hostedInvitationCode.stringValue = ""
                 owner.setStatus("Гость подключился. Трансляция готова.")
-            } else if isDirectInvitation(line) {
-                owner.hostedInvitationDetails = line
-                owner.setStatus("Одноразовый код готов.")
-                owner.showHostedInvitation(line)
+            } else if !manual && isDirectInvitation(line) {
+                owner.hostedInvitationCode.stringValue = line
+                owner.setStatus("Одноразовый код готов и действует пять минут.")
             }
         }
     }
@@ -746,36 +816,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                                    onLine: @escaping (AppDelegate, String) -> Void) {
         try? output.fileHandleForWriting.close()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let reader = output.fileHandleForReading
-            var line = Data()
-            var oversized = false
-            while let chunk = try? reader.read(upToCount: hostLineLimit), !chunk.isEmpty {
-                for byte in chunk {
-                    if byte == 10 {
-                        if oversized {
-                            oversized = false
-                            line.removeAll(keepingCapacity: true)
-                            continue
-                        }
-                        let message = String(decoding: line, as: UTF8.self)
-                        line.removeAll(keepingCapacity: true)
-                        DispatchQueue.main.async {
-                            guard let self, self.hostedInvitation === task,
-                                  self.hostedInvitationInput != nil else { return }
-                            if message.hasPrefix("STATUS ") {
-                                self.setStatus(String(message.dropFirst(7)))
-                            } else if message.hasPrefix("ERROR ") {
-                                let failure = String(message.dropFirst(6))
-                                self.hostedInvitationFailure = failure
-                                self.setStatus(failure)
-                            } else {
-                                onLine(self, message)
-                            }
-                        }
-                    } else if line.count < hostLineLimit {
-                        line.append(byte)
+            readSessionLines(from: output.fileHandleForReading) { message in
+                DispatchQueue.main.async {
+                    guard let self, self.hostedInvitation === task,
+                          self.hostedInvitationInput != nil else { return }
+                    if message.hasPrefix("STATUS ") {
+                        self.setStatus(String(message.dropFirst(7)))
+                    } else if message.hasPrefix("ERROR ") {
+                        let failure = String(message.dropFirst(6))
+                        self.hostedInvitationFailure = failure
+                        self.hostedInvitationCode.stringValue = ""
+                        self.setStatus(failure)
                     } else {
-                        oversized = true
+                        onLine(self, message)
                     }
                 }
             }
@@ -784,58 +837,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, self.hostedInvitation === task else { return }
                 let stopped = self.hostedInvitationInput == nil
                 let failure = self.hostedInvitationFailure
+                self.hostedInvitation = nil
                 self.closeHostedInvitation()
-                guard !stopped else { return }
+                guard !stopped else {
+                    self.updateSessionControls()
+                    return
+                }
                 self.setStatus(failure ?? (task.terminationStatus == 0 ? "Сеанс завершён." :
                     "Помощник Eclipse завершился без сообщения о причине."))
             }
         }
     }
 
-    private func showHostedInvitation(_ line: String) {
-        let alert = NSAlert()
-        alert.messageText = "Приглашение готово"
-        alert.informativeText = "Скопируй приглашение и передай его гостю. Код действует пять минут и подходит для одного гостя."
-        let field = NSTextField(string: line)
-        field.frame = NSRect(x: 0, y: 0, width: 420, height: 24)
-        field.isEditable = false
-        field.isSelectable = true
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: "Копировать")
-        alert.addButton(withTitle: "Оставить открытым")
-        alert.addButton(withTitle: "Закрыть приглашение")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(line, forType: .string)
-            if hostedInvitationDetails == line {
-                setStatus("Строка приглашения скопирована.")
-            }
-        case .alertThirdButtonReturn:
-            closeHostedInvitation()
-            setStatus("Приглашение закрыто.")
-        default:
-            break
-        }
+    @objc private func copyInvite(_ sender: Any?) {
+        let code = hostedInvitationCode.stringValue
+        guard !code.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+        setStatus("Строка приглашения скопирована.")
     }
 
     private func closeHostedInvitation() {
         hostedInvitationInput?.closeFile()
         hostedInvitationInput = nil
-        hostedInvitationDetails = nil
         hostedInvitationFailure = nil
-        if hostedInvitation?.isRunning != true {
-            hostedInvitation = nil
-        }
+        hostedInvitationCode?.stringValue = ""
     }
 
     @objc func stopButton(_ sender: Any?) {
+        guard !sessionStopButton.isHidden else { return }
         closeHostedInvitation()
         let task = invitationTask
         invitationTask = nil
         if task?.isRunning == true { task?.terminate() }
-        terminateProcess()
+        if process != nil {
+            stoppingProcess = true
+            terminateProcess()
+        }
         setStatus("Остановлено")
     }
 
@@ -867,6 +905,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self = self else { return }
                 if self.process === p {
                     self.process = nil
+                    if self.stoppingProcess {
+                        self.stoppingProcess = false
+                        self.updateSessionControls()
+                        return
+                    }
                     if p.terminationReason == .uncaughtSignal {
                         self.setStatus("Подключение завершилось.")
                     } else if p.terminationStatus == 0 {
@@ -896,7 +939,33 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
 // MARK: - Self-test
 
+private func testSessionOutput() {
+    let pipe = Pipe()
+    let limitLine = String(repeating: "x", count: hostLineLimit)
+    let invitationRead = DispatchSemaphore(value: 0)
+    let outputEnded = DispatchSemaphore(value: 0)
+    DispatchQueue.global(qos: .userInitiated).async {
+        var lines = [String]()
+        readSessionLines(from: pipe.fileHandleForReading) { line in
+            lines.append(line)
+            if line == "eclipse2:fixture" { invitationRead.signal() }
+        }
+        precondition(lines == ["eclipse2:fixture", limitLine, "READY"], "Unexpected session helper output")
+        outputEnded.signal()
+    }
+    let writer = pipe.fileHandleForWriting
+    writer.write(Data("eclipse2:".utf8))
+    writer.write(Data("fixture\n".utf8))
+    let arrivedWhileOpen = invitationRead.wait(timeout: .now() + 5)
+    writer.write(Data((limitLine + "\n" + limitLine + "x\nREADY\n").utf8))
+    writer.closeFile()
+    precondition(arrivedWhileOpen == .success, "Invitation output was buffered while the pipe was open")
+    precondition(outputEnded.wait(timeout: .now() + 5) == .success, "Session output reader did not finish")
+}
+
 func runSelfTests() {
+    testSessionOutput()
+
     // stream args with bitrate: Mbps must become Kbps (20 → 20000)
     let a = streamArgs("192.168.1.1", "1920x1080", "60", "20", "Desktop")
     precondition(a == ["stream", "--resolution", "1920x1080", "--fps", "60",
