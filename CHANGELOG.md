@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Restore media forwarding when Moonlight reconnects after packet loss, keep invitation-mode Sunshine on loopback, and allow Sunshine to shut down normally.
+- Renew UPnP port mappings before they expire and include additional public addresses of either family in direct invitations.
+
+- Set up a local Sunshine web login automatically on Windows and macOS, with a unique password available from the manual connection page. Allow up to 45 seconds for Sunshine to become ready.
+
 - Show the failed connection stage and observed cause in both launchers. Keep the direct tunnel open during brief network loss and restart the viewer when the peer responds again.
 
 - Added automatic UDP port mapping through PCP and NAT-PMP alongside UPnP. One direct invitation can carry several addresses, which the guest checks automatically. The guest initiates the tunnel handshake to avoid simultaneous attempts.

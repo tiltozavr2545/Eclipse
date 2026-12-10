@@ -14,6 +14,10 @@ The package includes Sunshine 2026.914, Moonlight 6.2.0, and the shared AmneziaW
 
 Use the status and **Остановить** action at the bottom of the window to monitor or end the session.
 
+## Sunshine web login
+
+Eclipse creates the local Sunshine login on the first host startup and waits up to 45 seconds for Sunshine to accept connections. Streaming by invitation requires no web account setup. To sign in to the local web interface, open **Ручное подключение → Данные входа Sunshine**. The username is `Eclipse` and the password is generated for this installation. If Sunshine already has a login, use the credentials previously set in Sunshine.
+
 ## Test a direct stream
 
 1. On the host, choose **Создать приглашение** on **Главная**. Eclipse starts the bundled Sunshine and prepares the invitation. Choose **Копировать** and send the full code to the guest.

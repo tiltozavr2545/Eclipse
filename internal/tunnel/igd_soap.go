@@ -75,20 +75,43 @@ func (g igdService) mapUDP(ctx context.Context, local netip.Addr, port uint16) (
 	if !publicAddress(ext) {
 		return netip.AddrPort{}, nil, ErrGatewayNotPublic
 	}
-	del := fmt.Sprintf(`<u:DeletePortMapping xmlns:u="%[1]s"><NewRemoteHost></NewRemoteHost>`+
-		`<NewExternalPort>%[2]d</NewExternalPort><NewProtocol>UDP</NewProtocol></u:DeletePortMapping>`, g.service, port)
-	add := fmt.Sprintf(`<u:AddPortMapping xmlns:u="%[1]s"><NewRemoteHost></NewRemoteHost>`+
-		`<NewExternalPort>%[2]d</NewExternalPort><NewProtocol>UDP</NewProtocol><NewInternalPort>%[2]d</NewInternalPort>`+
-		`<NewInternalClient>%[3]s</NewInternalClient><NewEnabled>1</NewEnabled>`+
-		`<NewPortMappingDescription>Eclipse</NewPortMappingDescription><NewLeaseDuration>7200</NewLeaseDuration></u:AddPortMapping>`,
-		g.service, port, ip)
-	if _, err := g.call(ctx, "AddPortMapping", add); err != nil {
-		return netip.AddrPort{}, nil, fmt.Errorf("igd: AddPortMapping: %w", err)
+	endpoint := netip.AddrPortFrom(ext, port)
+	mapping := fmt.Sprintf(`<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol>`, port)
+	request := func(ctx context.Context, _ netip.AddrPort, lifetime uint32) (udpLease, error) {
+		if lifetime == 0 {
+			_, err := g.call(ctx, "DeletePortMapping", g.mappingAction("DeletePortMapping", mapping))
+			return udpLease{}, err
+		}
+		args := mapping + fmt.Sprintf(`<NewInternalPort>%d</NewInternalPort><NewInternalClient>%s</NewInternalClient>`+
+			`<NewEnabled>1</NewEnabled><NewPortMappingDescription>Eclipse</NewPortMappingDescription><NewLeaseDuration>%d</NewLeaseDuration>`,
+			port, ip, lifetime)
+		if _, err := g.call(ctx, "AddPortMapping", g.mappingAction("AddPortMapping", args)); err != nil {
+			return udpLease{}, fmt.Errorf("igd: AddPortMapping: %w", err)
+		}
+		return udpLease{endpoint, g.mappingLifetime(ctx, mapping, time.Duration(lifetime)*time.Second)}, nil
 	}
-	cleanup := func() {
-		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_, _ = g.call(cctx, "DeletePortMapping", del)
+	lease, err := request(ctx, endpoint, requestedLease)
+	if err != nil {
+		return netip.AddrPort{}, nil, err
 	}
-	return netip.AddrPortFrom(ext, port), cleanup, nil
+	return endpoint, maintainLease(lease, request), nil
+}
+
+func (g igdService) mappingAction(action, args string) string {
+	return `<u:` + action + ` xmlns:u="` + g.service + `">` + args + `</u:` + action + `>`
+}
+
+func (g igdService) mappingLifetime(ctx context.Context, mapping string, requested time.Duration) time.Duration {
+	const action = "GetSpecificPortMappingEntry"
+	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	reply, err := g.call(ctx, action, g.mappingAction(action, mapping))
+	var status struct {
+		Lease uint32 `xml:"Body>GetSpecificPortMappingEntryResponse>NewLeaseDuration"`
+	}
+	if err == nil && xml.Unmarshal(reply, &status) == nil && status.Lease != 0 {
+		return min(requested, time.Duration(status.Lease)*time.Second)
+	}
+	// Some routers omit the duration or report it as permanent. Refresh early.
+	return min(requested, 10*time.Minute)
 }

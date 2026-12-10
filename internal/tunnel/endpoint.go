@@ -59,7 +59,7 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 		index  int
 	}
 	var private []localInterface
-	var direct []netip.Addr
+	var direct [2][]netip.Addr
 	for _, iface := range interfaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
 			continue
@@ -77,7 +77,13 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 			ip := prefix.Addr()
 			switch {
 			case publicAddress(ip):
-				direct = append(direct, ip)
+				family := 0
+				if ip.Is6() {
+					family = 1
+				}
+				if !slices.Contains(direct[family], ip) {
+					direct[family] = append(direct[family], ip)
+				}
 			case !localIPv4.IsValid() && ip.Is4() && (ip.IsPrivate() || sharedIPv4.Contains(ip)):
 				localIPv4 = prefix
 			}
@@ -87,18 +93,11 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 		}
 	}
 
-	// Reserve room for a candidate of each address family on multihomed hosts.
-	for _, ipv6 := range []bool{false, true} {
-		for _, ip := range direct {
-			if ip.Is6() != ipv6 {
-				continue
-			}
-			if socket, err := listenOn(ip, 0); err == nil {
-				host.paths = append(host.paths, hostPath{socket: socket, endpoint: socket.LocalAddr().(*net.UDPAddr).AddrPort()})
-				break
-			}
-		}
+	directLimit := maxEndpoints
+	if len(private) != 0 {
+		directLimit--
 	}
+	host.addDirectPaths(&direct, directLimit, listenOn)
 
 	discover, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -130,6 +129,7 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 		host.Close()
 		return nil, err
 	}
+	host.addDirectPaths(&direct, maxEndpoints, listenOn)
 	if len(host.paths) != 0 {
 		return host, nil
 	}
@@ -137,6 +137,25 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 		return nil, fmt.Errorf("%w: %w", ErrNoHostEndpoint, mapError)
 	}
 	return nil, ErrNoHostEndpoint
+}
+
+// Alternate families so that many addresses of one family do not crowd out the other.
+func (h *HostListeners) addDirectPaths(direct *[2][]netip.Addr, limit int, bind func(netip.Addr, uint16) (*net.UDPConn, error)) {
+	for len(h.paths) < limit && len(direct[0])+len(direct[1]) != 0 {
+		for family := range direct {
+			for len(direct[family]) != 0 && len(h.paths) < limit {
+				ip := direct[family][0]
+				direct[family] = direct[family][1:]
+				socket, err := bind(ip, 0)
+				if err != nil {
+					continue
+				}
+				endpoint := socket.LocalAddr().(*net.UDPAddr).AddrPort()
+				h.paths = append(h.paths, hostPath{socket: socket, endpoint: endpoint})
+				break
+			}
+		}
+	}
 }
 
 func mapLocalIPv4(ctx context.Context, prefix netip.Prefix, interfaceIndex int) (hostPath, error) {

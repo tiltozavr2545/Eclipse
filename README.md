@@ -12,7 +12,9 @@ Eclipse streams a game or desktop directly between Windows and macOS. The host s
 
 Both desktop apps have dedicated pages for invitations, manual IPv4 connections, and stream settings. All packages include the host and guest components. An Eclipse session uses only the two desktop clients. Internet invitations can carry several UDP endpoints. The host can obtain them from public interfaces or automatically ask compatible gateways to map a port over PCP, NAT-PMP, or UPnP. See [direct invitations](docs/operations.md#use-self-contained-direct-invitations).
 
-Eclipse's bundled Sunshine uses base port `24060`. For manual connections to bundled Sunshine, enter the host's address as `IPv4:24060`.
+Hosting by invitation needs no Sunshine web account setup. Eclipse prepares the local login on first host startup. The generated credentials are available from the manual connection page.
+
+Eclipse's bundled Sunshine uses base port `24060` and listens on loopback during invitation sessions. To host a manual LAN or tunnel connection, start Sunshine from the manual connection page and enter the host's address as `IPv4:24060` on the guest.
 
 Run `go test ./...` and `go vet ./...` from the repository root with Go 1.25 or later. The loopback tests cover the encrypted tunnel and socket forwarding. Pairing, playback, input and connectivity across separate networks still require physical-device acceptance testing.
 

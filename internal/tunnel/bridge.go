@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"sync"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 )
@@ -16,12 +17,14 @@ const BundledStreamPort = 24060
 func StartBridge(ctx context.Context, stack *netstack.Net, host bool) (func(), error) {
 	ctx, cancel := context.WithCancel(ctx)
 	var sockets []io.Closer
-	closeAll := func() {
+	var workers sync.WaitGroup
+	closeAll := sync.OnceFunc(func() {
 		cancel()
 		for _, socket := range sockets {
 			_ = socket.Close()
 		}
-	}
+		workers.Wait()
+	})
 	loopback := netip.MustParseAddr("127.0.0.1")
 	for _, port := range []uint16{BundledStreamPort - 5, BundledStreamPort, BundledStreamPort + 21} {
 		osAddr := netip.AddrPortFrom(loopback, port)
@@ -45,7 +48,7 @@ func StartBridge(ctx context.Context, stack *netstack.Net, host bool) (func(), e
 			return nil, fmt.Errorf("GameStream TCP port %d: %w", port, err)
 		}
 		sockets = append(sockets, listener)
-		go bridgeTCP(ctx, listener, dial)
+		workers.Go(func() { _ = bridgeTCP(ctx, listener, dial) })
 	}
 	for _, port := range []uint16{BundledStreamPort + 9, BundledStreamPort + 10, BundledStreamPort + 11, BundledStreamPort + 13, BundledStreamPort + 21} {
 		osAddr := netip.AddrPortFrom(loopback, port)
@@ -69,7 +72,8 @@ func StartBridge(ctx context.Context, stack *netstack.Net, host bool) (func(), e
 		if host {
 			outbound, err = net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(osAddr))
 		} else {
-			outbound, err = stack.DialUDPAddrPort(netip.AddrPort{}, tunnelAddr)
+			// A restarted guest bridge must keep the source port the host learned.
+			outbound, err = stack.DialUDPAddrPort(netip.AddrPortFrom(vGuestAddr, port), tunnelAddr)
 		}
 		if err != nil {
 			closeAll()
@@ -79,7 +83,7 @@ func StartBridge(ctx context.Context, stack *netstack.Net, host bool) (func(), e
 			tuneUDP(socket)
 		}
 		sockets = append(sockets, outbound)
-		go bridgeUDP(ctx, inbound, outbound)
+		workers.Go(func() { _ = bridgeUDP(ctx, inbound, outbound) })
 	}
 	return closeAll, nil
 }

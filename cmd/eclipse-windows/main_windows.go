@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	sunshineconfig "github.com/tiltozavr2545/Eclipse/internal/sunshine"
 )
 
 const (
@@ -42,6 +44,7 @@ const (
 	pairIP
 	startSunshine
 	startMoonlight
+	showSunshineLogin
 	stopSession
 )
 
@@ -263,6 +266,7 @@ func (l *launcher) build() {
 	l.action(manual, pairIP, "Сопряжение", 344, 147, 120, 32)
 	l.action(manual, startSunshine, "Запустить Sunshine", 216, 203, 165, 32)
 	l.action(manual, startMoonlight, "Запустить Moonlight", 389, 203, 165, 32)
+	l.action(manual, showSunshineLogin, "Данные входа Sunshine", 216, 245, 196, 32)
 
 	l.label(settings, "Настройки", 216, 24, 476, 34, l.heading, false)
 	l.label(settings, "Параметры применяются при следующем подключении.",
@@ -338,6 +342,17 @@ func (l *launcher) command(id int) {
 		setText(l.status, "Приглашение скопировано.")
 	case stopSession:
 		l.stop()
+	case showSunshineLogin:
+		dir := filepath.Join(l.root, "Sunshine")
+		login, err := sunshineconfig.ReadLogin(filepath.Join(dir, "config"), filepath.Join(dir, "eclipse.conf"))
+		switch {
+		case err != nil:
+			setText(l.status, "Не удалось прочитать данные входа Sunshine.")
+		case login == nil:
+			setText(l.status, "Нет пароля Eclipse. При первом запуске Sunshine создаст его, если свой пароль ещё не задан.")
+		default:
+			messageInfo(l.handle, "Вход в Sunshine", "https://localhost:24061\nЛогин: "+login.Username+"\nПароль: "+login.Password)
+		}
 	default:
 		if l.session == nil {
 			l.launchAction(id)
@@ -362,7 +377,9 @@ func (l *launcher) streamSettings(prefix string) []string {
 }
 
 func (l *launcher) launchAction(id int) {
-	sunshine := filepath.Join(l.root, "Sunshine", "sunshine.exe")
+	sunshineDir := filepath.Join(l.root, "Sunshine")
+	sunshineArgs := []string{"-sunshine", filepath.Join(sunshineDir, "sunshine.exe"), "-sunshine-config", "eclipse.conf",
+		"-sunshine-data", filepath.Join(sunshineDir, "config")}
 	moonlight := filepath.Join(l.root, "Moonlight", "Moonlight.exe")
 	helper := filepath.Join(l.root, "eclipse-direct.exe")
 	app := strings.TrimSpace(controlText(l.app))
@@ -372,7 +389,7 @@ func (l *launcher) launchAction(id int) {
 
 	switch id {
 	case createInvite:
-		l.launch(helper, []string{"-host", "-sunshine", sunshine, "-sunshine-config", "eclipse.conf"},
+		l.launch(helper, append(sunshineArgs, "-host"),
 			true, true, "", "Запускаю Sunshine и создаю приглашение…")
 	case acceptInvite:
 		code := strings.TrimSpace(controlText(l.joinCode))
@@ -408,7 +425,7 @@ func (l *launcher) launchAction(id int) {
 		args = append(args, "--", host, app)
 		l.launch(moonlight, args, false, false, "", "Подключаю Moonlight…")
 	case startSunshine:
-		l.launch(sunshine, []string{"eclipse.conf", "port=24060"}, false, false, "", "Sunshine запущен.")
+		l.launch(helper, append(sunshineArgs, "-sunshine-manual"), true, true, "", "Запускаю Sunshine…")
 	case startMoonlight:
 		l.launch(moonlight, nil, false, false, "", "Moonlight запущен.")
 	}

@@ -83,7 +83,11 @@ func maintainLease(lease udpLease, request leaseRequest) func() {
 			case <-timer.C:
 			}
 
-			renew, stop := context.WithTimeout(ctx, 2*time.Second)
+			if ctx.Err() != nil {
+				return
+			}
+			// Let an in-flight router update finish before deleting the mapping.
+			renew, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 			updated, err := request(renew, lease.endpoint, requestedLease)
 			stop()
 			if err != nil || updated.lifetime == 0 {
@@ -91,7 +95,7 @@ func maintainLease(lease udpLease, request leaseRequest) func() {
 				continue
 			}
 			lease = updated
-			delay = max(lease.lifetime/2, time.Second)
+			delay = lease.lifetime / 2
 		}
 	}()
 	return func() {

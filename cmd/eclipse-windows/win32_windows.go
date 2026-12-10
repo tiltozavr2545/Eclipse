@@ -142,6 +142,13 @@ func messageBox(title, message string) {
 	runtime.KeepAlive(messagePtr)
 }
 
+func messageInfo(owner uintptr, title, message string) {
+	titlePtr, messagePtr := wide(title), wide(message)
+	user32.NewProc("MessageBoxW").Call(owner, uintptr(unsafe.Pointer(messagePtr)), uintptr(unsafe.Pointer(titlePtr)), 0x40)
+	runtime.KeepAlive(titlePtr)
+	runtime.KeepAlive(messagePtr)
+}
+
 func windowsDarkMode() *windows.LazyProc {
 	proc := windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
 	if proc.Find() != nil {

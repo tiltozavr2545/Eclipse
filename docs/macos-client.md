@@ -12,6 +12,10 @@ Eclipse requires macOS 14.2 or later. Use `Eclipse-macOS-x64.dmg` on Intel or `E
 
 The status and **Остановить** action are available on every page.
 
+## Sunshine web login
+
+Eclipse creates the local Sunshine login on the first host startup and waits up to 45 seconds for Sunshine to accept connections. Streaming by invitation requires no web account setup. To sign in to the local web interface, open **Ручное подключение → Данные входа Sunshine**. The username is `Eclipse` and the password is generated for this installation. If Sunshine already has a login, use the credentials previously set in Sunshine.
+
 ## Test a stream
 
 1. On the host choose **Создать приглашение**. Eclipse starts its bundled Sunshine and opens the direct listener. Grant macOS capture and accessibility permissions if prompted.

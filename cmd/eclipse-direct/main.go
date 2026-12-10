@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,8 +20,11 @@ import (
 	"time"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
+	sunshineconfig "github.com/tiltozavr2545/Eclipse/internal/sunshine"
 	"github.com/tiltozavr2545/Eclipse/internal/tunnel"
 )
+
+const sunshineStartupTimeout = 45 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -36,6 +40,9 @@ func run() (result error) {
 	sunshine := flag.String("sunshine", "", "bundled Sunshine executable")
 	config := flag.String("sunshine-config", "", "Sunshine configuration file")
 	hostDir := flag.String("sunshine-dir", "", "Sunshine working directory")
+	sunshineData := flag.String("sunshine-data", "", "bundled Sunshine user data directory")
+	manualSunshine := flag.Bool("sunshine-manual", false, "start only the bundled Sunshine")
+	showLogin := flag.Bool("sunshine-login", false, "return Eclipse-generated Sunshine login on stdout")
 	moonlight := flag.String("moonlight", "", "bundled Moonlight executable")
 	viewerDir := flag.String("moonlight-dir", "", "Moonlight working directory")
 	pair := flag.Bool("pair", false, "pair before starting the first stream")
@@ -46,9 +53,17 @@ func run() (result error) {
 	promptApp := flag.Bool("prompt-app", false, "read the Sunshine app name before the invitation")
 	flag.Parse()
 
+	if *showLogin {
+		login, err := sunshineconfig.ReadLogin(*sunshineData, *config)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(login)
+	}
+
 	input := bufio.NewScanner(os.Stdin)
 	var code tunnel.PeerCode
-	if !*host {
+	if !*host && !*manualSunshine {
 		if *promptApp {
 			fmt.Fprintf(os.Stderr, "Sunshine app [%s]: ", *app)
 			if !input.Scan() {
@@ -87,6 +102,20 @@ func run() (result error) {
 		cancel(nil)
 	}()
 
+	if *manualSunshine {
+		reportStatus("Запускаю Sunshine и проверяю его порт…")
+		stop, err := startSunshine(ctx, *sunshine, *hostDir, *config, *sunshineData, "", false, func(err error) {
+			cancel(err)
+		})
+		if err != nil {
+			return err
+		}
+		defer stop()
+		reportStatus(fmt.Sprintf("Sunshine запущен. Веб-интерфейс https://localhost:%d", tunnel.BundledStreamPort+1))
+		<-ctx.Done()
+		return nil
+	}
+
 	var stack *netstack.Net
 	if *host {
 		reportStatus("Ищу публичный UDP-адрес и проверяю автоматический проброс порта…")
@@ -109,7 +138,7 @@ func run() (result error) {
 		}
 		if *sunshine != "" {
 			reportStatus("Запускаю Sunshine и проверяю его порт…")
-			stopSunshine, err := startSunshine(ctx, *sunshine, *hostDir, *config, pairingPIN(invitation), func(err error) {
+			stopSunshine, err := startSunshine(ctx, *sunshine, *hostDir, *config, *sunshineData, pairingPIN(invitation), true, func(err error) {
 				cancel(err)
 			})
 			if err != nil {
@@ -138,7 +167,7 @@ func run() (result error) {
 	if err != nil {
 		return bridgeFailure(err)
 	}
-	defer stackStop()
+	defer func() { stackStop() }()
 	fmt.Println("READY")
 	fmt.Fprintln(os.Stderr, "Direct connection ready. Press Enter to end the session.")
 
@@ -184,22 +213,28 @@ func run() (result error) {
 	}
 	args = append(args, "--", viewerHost, *app)
 	firstLaunch := true
-	err = runRecoverableViewer(ctx, link, check, func(ctx context.Context) error {
+	err = runRecoverableViewer(ctx, link, check, func(viewer context.Context) error {
 		if firstLaunch {
 			reportStatus("Запускаю стрим в Moonlight…")
 			firstLaunch = false
 		} else {
+			stackStop()
+			stop, err := tunnel.StartBridge(ctx, stack, false)
+			if err != nil {
+				return bridgeFailure(err)
+			}
+			stackStop = stop
 			reportStatus("Связь снова доступна. Перезапускаю стрим в Moonlight…")
 		}
-		return runViewer(ctx, *moonlight, *viewerDir, args)
+		if err := runViewer(viewer, *moonlight, *viewerDir, args); err != nil {
+			return componentFailure("Moonlight", "стрим", err)
+		}
+		return nil
 	})
 	if errors.Is(err, errRecoveryTimeout) {
 		return recoveryFailure(err)
 	}
-	if err != nil {
-		return componentFailure("Moonlight", "стрим", err)
-	}
-	return nil
+	return err
 }
 
 func pairingPIN(code tunnel.PeerCode) string {
@@ -233,25 +268,48 @@ func runViewer(ctx context.Context, path, dir string, args []string) error {
 	return err
 }
 
-func startSunshine(ctx context.Context, path, dir, config, pin string, onExit func(error)) (func(), error) {
+func startSunshine(ctx context.Context, path, dir, config, dataDir, pin string, direct bool, onExit func(error)) (func(), error) {
 	port := strconv.Itoa(tunnel.BundledStreamPort)
 	service := net.JoinHostPort("127.0.0.1", port)
 	if connection, err := net.DialTimeout("tcp4", service, 250*time.Millisecond); err == nil {
 		_ = connection.Close()
 		return nil, sessionFailure("Sunshine не запустился: порт TCP "+port+" уже занят.", fmt.Errorf("Eclipse streaming port %s is already in use", port))
 	}
-	args := []string{"-0"}
+	if dataDir != "" {
+		configPath := config
+		if !filepath.IsAbs(configPath) {
+			configDir := dir
+			if configDir == "" {
+				configDir = filepath.Dir(path)
+			}
+			configPath = filepath.Join(configDir, configPath)
+		}
+		if err := sunshineconfig.Prepare(dataDir, configPath); err != nil {
+			return nil, sessionFailure("Не удалось подготовить данные входа Sunshine.", err)
+		}
+	}
+	var args []string
+	if pin != "" {
+		args = append(args, "-0")
+	}
 	if config != "" {
 		args = append(args, config)
 	}
 	args = append(args, "port="+port)
+	if direct {
+		args = append(args, "bind_address=127.0.0.1", "upnp=disabled")
+	}
 	child, cancel := context.WithCancel(ctx)
 	command, err := component(child, path, dir, args)
 	if err != nil {
 		cancel()
 		return nil, componentFailure("Sunshine", "запуск", err)
 	}
-	command.Stdin = strings.NewReader(pin + "\n")
+	command.WaitDelay = sunshineconfig.ShutdownGrace
+	command.Cancel = func() error { return shutdownSunshine(command.Process) }
+	if pin != "" {
+		command.Stdin = strings.NewReader(pin + "\n")
+	}
 	if err := command.Start(); err != nil {
 		cancel()
 		return nil, componentFailure("Sunshine", "запуск", err)
@@ -272,7 +330,7 @@ func startSunshine(ctx context.Context, path, dir, config, pin string, onExit fu
 		cancel()
 		<-done
 	}
-	timer := time.NewTimer(12 * time.Second)
+	timer := time.NewTimer(sunshineStartupTimeout)
 	defer timer.Stop()
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
@@ -286,7 +344,10 @@ func startSunshine(ctx context.Context, path, dir, config, pin string, onExit fu
 			return nil, exited("запуск")
 		case <-timer.C:
 			stop()
-			return nil, sessionFailure("Sunshine не открыл TCP-порт "+port+" за 12 секунд. Проверь настройки Sunshine.", errors.New("Sunshine did not open its streaming port"))
+			return nil, sessionFailure(
+				fmt.Sprintf("Sunshine не открыл TCP-порт %s за %d секунд. Проверь журнал Sunshine.", port, int(sunshineStartupTimeout/time.Second)),
+				errors.New("Sunshine did not open its streaming port"),
+			)
 		case <-ticker.C:
 			if connection, err := net.DialTimeout("tcp4", service, 200*time.Millisecond); err == nil {
 				_ = connection.Close()

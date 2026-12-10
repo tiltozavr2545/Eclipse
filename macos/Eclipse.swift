@@ -45,6 +45,11 @@ func isDirectInvitation(_ line: String) -> Bool {
 let hostLineLimit = 512
 private let sunshineBasePort = 24060
 
+private struct SunshineLogin: Decodable {
+    let username: String
+    let password: String
+}
+
 func isBase64URLCode(_ s: String) -> Bool {
     let bytes = Array(s.utf8)
     guard bytes.count == 43 else { return false }
@@ -405,12 +410,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         sunshine.isHidden = !sunshineAvailable
         let actions = NSStackView(views: [connect, pair, sunshine, NSView()])
         actions.spacing = 8
+        let login = makeButton("Данные входа Sunshine", action: #selector(showSunshineLogin(_:)))
+        login.isHidden = !sunshineAvailable
 
         return makePage([
             makeHeading("Ручное подключение"),
             makeHint("Укажи адрес компьютера в локальной сети или существующем туннеле."),
             makeRow("Хост (IPv4[:порт])", hostField),
-            actions
+            actions,
+            login
         ])
     }
 
@@ -630,13 +638,51 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func startHost(_ sender: Any?) {
         guard process == nil, hostedInvitation == nil, invitationTask == nil else { return }
+        launchSunshine(manual: true)
+    }
+
+    @objc private func showSunshineLogin(_ sender: Any?) {
         do {
             let host = try prepareSunshine()
-            launch(host.executable.path, args: [host.config.path, "port=\(sunshineBasePort)"],
-                   statusRunning: "Sunshine запущен. Для настройки открой https://localhost:\(sunshineBasePort + 1).",
-                   directoryOverride: host.directory, environment: host.environment, component: "Sunshine")
+            let task = Process()
+            task.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/eclipse-direct")
+            task.arguments = ["-sunshine-login", "-sunshine-config", host.config.path,
+                              "-sunshine-data", host.config.deletingLastPathComponent().path]
+            task.standardInput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            let output = Pipe()
+            task.standardOutput = output
+            try task.run()
+            try? output.fileHandleForWriting.close()
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                task.waitUntilExit()
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    do {
+                        guard task.terminationStatus == 0 else {
+                            throw CocoaError(.fileReadUnknown)
+                        }
+                        guard let login = try JSONDecoder().decode(SunshineLogin?.self, from: data) else {
+                            self.setStatus("Нет пароля Eclipse. При первом запуске Sunshine создаст его, если свой пароль ещё не задан.")
+                            return
+                        }
+                        let alert = NSAlert()
+                        alert.messageText = "Вход в Sunshine"
+                        alert.informativeText = "https://localhost:\(sunshineBasePort + 1)"
+                        let field = NSTextField(labelWithString: "Логин: \(login.username)\nПароль: \(login.password)")
+                        field.isSelectable = true
+                        field.frame = NSRect(x: 0, y: 0, width: 360, height: 45)
+                        alert.accessoryView = field
+                        alert.addButton(withTitle: "Закрыть")
+                        alert.runModal()
+                    } catch {
+                        self.setStatus("Не удалось прочитать данные входа Sunshine.")
+                    }
+                }
+            }
         } catch {
-            setStatus("Не удалось подготовить Sunshine.")
+            setStatus("Не удалось прочитать данные входа Sunshine.")
         }
     }
 
@@ -649,6 +695,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             setStatus("Заверши текущий стрим перед созданием приглашения.")
             return
         }
+        launchSunshine(manual: false)
+    }
+
+    private func launchSunshine(manual: Bool) {
         let host: (executable: URL, config: URL, directory: URL, environment: [String: String])
         do {
             host = try prepareSunshine()
@@ -661,8 +711,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let task = Process()
         task.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/eclipse-direct")
-        task.arguments = ["-host", "-sunshine", host.executable.path,
-                          "-sunshine-config", host.config.path, "-sunshine-dir", host.directory.path]
+        task.arguments = [manual ? "-sunshine-manual" : "-host", "-sunshine", host.executable.path,
+                          "-sunshine-config", host.config.path, "-sunshine-dir", host.directory.path,
+                          "-sunshine-data", host.config.deletingLastPathComponent().path]
         task.environment = host.environment
         let input = Pipe()
         let output = Pipe()
@@ -790,9 +841,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Process Management
 
-    private func launch(_ executable: String, args: [String], statusRunning: String,
-                        directoryOverride: URL? = nil, environment: [String: String]? = nil,
-                        component: String = "Moonlight") {
+    private func launch(_ executable: String, args: [String], statusRunning: String) {
         guard process == nil, invitationTask == nil, hostedInvitation == nil else {
             setStatus("Дождись завершения текущего подключения.")
             return
@@ -800,7 +849,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let directory: URL
         do {
-            directory = try directoryOverride ?? streamingDataDirectory()
+            directory = try streamingDataDirectory()
         } catch {
             setStatus("Не удалось открыть папку настроек Eclipse.")
             return
@@ -810,7 +859,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         task.executableURL = URL(fileURLWithPath: executable)
         task.arguments = args
         task.currentDirectoryURL = directory
-        task.environment = environment
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
 
@@ -822,9 +870,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     if p.terminationReason == .uncaughtSignal {
                         self.setStatus("Подключение завершилось.")
                     } else if p.terminationStatus == 0 {
-                        self.setStatus("\(component) завершил работу.")
+                        self.setStatus("Moonlight завершил работу.")
                     } else {
-                        self.setStatus("\(component) завершился с кодом \(p.terminationStatus).")
+                        self.setStatus("Moonlight завершился с кодом \(p.terminationStatus).")
                     }
                 }
             }

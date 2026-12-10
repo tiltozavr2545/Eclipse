@@ -12,6 +12,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/tiltozavr2545/Eclipse/internal/sunshine"
 	"golang.org/x/sys/windows"
 )
 
@@ -40,6 +41,7 @@ func startSession(path string, args []string, direct, host bool, invitation stri
 
 	var input io.WriteCloser
 	if direct {
+		cmd.WaitDelay += sunshine.ShutdownGrace
 		var err error
 		input, err = cmd.StdinPipe()
 		if err != nil {

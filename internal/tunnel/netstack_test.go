@@ -142,6 +142,64 @@ func TestUserspaceTunnel(t *testing.T) {
 	t.Run("UDP", func(t *testing.T) { testUDP(t, alice, bob) })
 }
 
+func TestGuestBridgeRestartForwardsNewViewer(t *testing.T) {
+	host, guest := openTestTunnel(t)
+	const port = BundledStreamPort + 9
+	hostListener, err := host.net.ListenUDPAddrPort(netip.AddrPortFrom(host.addr, port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hostListener.Close()
+
+	echo := newLoopbackUDPConn(t)
+	hostOutbound, err := net.DialUDP("udp4", nil, echo.LocalAddr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hostOutbound.Close()
+	hostDone := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		defer close(hostDone)
+		_ = bridgeUDP(ctx, hostListener, hostOutbound)
+	}()
+	defer func() {
+		cancel()
+		<-hostDone
+	}()
+
+	guestAddr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+	first := newLoopbackUDPConn(t)
+	second := newLoopbackUDPConn(t)
+	for _, viewer := range []*net.UDPConn{first, second} {
+		stopBridge, err := StartBridge(ctx, guest.net, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stopBridge()
+		deadline := time.Now().Add(2 * time.Second)
+		_ = viewer.SetDeadline(deadline)
+		_ = echo.SetDeadline(deadline)
+		if _, err := viewer.WriteToUDP([]byte("viewer"), guestAddr); err != nil {
+			t.Fatal(err)
+		}
+		var buffer [16]byte
+		n, from, err := echo.ReadFromUDP(buffer[:])
+		if err != nil || string(buffer[:n]) != "viewer" {
+			t.Fatalf("host did not receive UDP from viewer: %q, %v", buffer[:n], err)
+		}
+		if _, err := echo.WriteToUDP([]byte("media"), from); err != nil {
+			t.Fatal(err)
+		}
+		n, _, err = viewer.ReadFromUDP(buffer[:])
+		if err != nil || string(buffer[:n]) != "media" {
+			t.Fatalf("viewer did not receive host media: %q, %v", buffer[:n], err)
+		}
+		_ = viewer.Close()
+		stopBridge()
+	}
+}
+
 func TestInvitationFallsBackToReachableEndpoint(t *testing.T) {
 	t.Run("IPv4", func(t *testing.T) {
 		host, guest := openTestInvitation(t, newLoopbackUDPConn(t), true)

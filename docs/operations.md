@@ -45,9 +45,9 @@ Compare the reported source address and interface to the guest's tunnel configur
 
 ## Validate direct connectivity
 
-Repeat on separate home networks with public IPv4, PCP, NAT-PMP, UPnP and IPv6. Confirm that a single invitation can connect when one of the advertised addresses is filtered. Include a mobile CGNAT case without a usable host endpoint, blocked UDP, a brief disconnection, and an endpoint change. Verify with a local capture that media and input remain on the peer path. Check that timelines distinguish host endpoint selection, the tunnel handshake, pairing, playback, and cleanup. Publish sanitized results with component builds and observed outcomes.
+Repeat on separate home networks with public IPv4, PCP, NAT-PMP, UPnP and IPv6. Confirm that a single invitation can connect when one of the advertised addresses is filtered, including when two candidates share the same address family. Include a mobile CGNAT case without a usable host endpoint, blocked UDP, a brief disconnection, and an endpoint change. Verify with a local capture that media and input remain on the peer path. Check that timelines distinguish host endpoint selection, the tunnel handshake, pairing, playback, and cleanup. Publish sanitized results with component builds and observed outcomes.
 
-On exit, verify that session-owned processes and tunnel configuration are removed and ordinary internet access works. Repeat after interruption and restart.
+Verify that an active UPnP mapping is renewed on the router. On exit, check that the mapping and other session-owned resources are removed, Sunshine restores any display changes, and ordinary internet access works. Repeat after interruption and restart.
 
 ## Local signaling diagnostics
 
@@ -72,12 +72,14 @@ On the host, create an invitation. On the guest, paste the complete code. For a 
 
 The embedded listener exchanges keys with the guest and requires a working incoming UDP path on the host. A public IPv6 address may still need an inbound firewall rule and an IPv6-capable guest. An IPv4 mapping must reach a public port, which requires upstream support when the gateway itself is behind CGNAT. If no host endpoint is reachable, the direct invitation cannot connect. For an existing manual forwarding rule, use `eclipse-direct -host -endpoint public-ip:port` after launching Sunshine. Keep the helper terminal open for the duration of the session.
 
-Direct invitations start with `eclipse2:` and use GameStream base port `24060`. When running `eclipse-direct -host` with an independently launched Sunshine, configure Sunshine with that base port before creating the invitation.
+Direct invitations start with `eclipse2:` and use GameStream base port `24060`. When running `eclipse-direct -host` with an independently launched Sunshine, set `port = 24060`, `bind_address = 127.0.0.1`, and `upnp = disabled` before creating the invitation. Use the launcher's manual Sunshine action for LAN or existing-tunnel connections.
 
-Regular OS traffic continues to use its existing route and DNS. Only the GameStream ports are bridged over the userspace tunnel. While the session owns a PCP or NAT-PMP mapping, it renews the lease before expiration. Normal cleanup requests deletion of session-owned mappings.
+Regular OS traffic continues to use its existing route and DNS. Only the GameStream ports are bridged over the userspace tunnel. The session renews its PCP, NAT-PMP, or UPnP mapping before expiration. Normal cleanup waits for any renewal already in progress and requests deletion of the session-owned mapping.
 
 ## Diagnose and recover direct sessions
 
 The status at the bottom of either launcher reports the observed failure. An invalid or expired invitation needs a fresh copy or a new code. A non-public router address points to another NAT upstream. A UDP probe timeout means that none of the advertised paths replied. Check that the host is still waiting and that its firewall and network allow traffic. The timeout alone cannot distinguish filtering, a stale address, or a closed host. A later AmneziaWG error means a UDP path did reply but the encrypted check failed. Local port failures and Sunshine or Moonlight startup, pairing, or playback failures have their own messages.
+
+The Sunshine startup check waits up to 45 seconds for local TCP port `24060`. On a timeout, check `Sunshine/config/sunshine.log` under the Eclipse installation on Windows or `~/Library/Application Support/Eclipse/Host/.config/sunshine/sunshine.log` on macOS. You can also try **Ручное подключение → Запустить Sunshine** and check whether its local web interface opens at `https://localhost:24061`.
 
 For a brief link interruption, leave both Eclipse windows open. The clients keep the tunnel alive and check whether it starts passing traffic again. If it does, Eclipse restarts the last Moonlight stream. Each client stops recovering after about 20 seconds of loss or when its user ends the session. Exchange a new invitation if the original path has become unreachable, for example after the host moves to a different network.
