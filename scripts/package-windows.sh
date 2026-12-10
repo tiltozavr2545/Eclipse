@@ -30,7 +30,6 @@ test -s "$payload/Sunshine/sunshine.exe"
 test -s "$payload/Moonlight/Moonlight.exe"
 cp "$work/$awg" "$payload/AmneziaWG/"
 cp "$root/assets/eclipse.ico" "$payload/"
-cp "$root/windows/sunshine.conf" "$payload/Sunshine/eclipse.conf"
 cp "$root/docs/windows-client.md" "$payload/Readme.md"
 (cd "$root"
   export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
@@ -62,6 +61,7 @@ manifest="$work/uninstall-files.nsh"
 
 LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 "$makensis" -WX \
   "-DPAYLOAD_DIR=$payload" \
+  "-DSUNSHINE_CONFIG=$root/windows/sunshine.conf" \
   "-DUNINSTALL_MANIFEST=$manifest" \
   "-DOUTPUT_FILE=$work/Eclipse-Setup.exe" \
   "$root/windows/Eclipse.nsi"

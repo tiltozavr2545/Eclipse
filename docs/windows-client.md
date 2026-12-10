@@ -18,11 +18,13 @@ Use the status and **Остановить** action at the bottom of the window t
 
 Eclipse creates the local Sunshine login on the first host startup and waits up to 45 seconds for Sunshine to accept connections. Streaming by invitation requires no web account setup. To sign in to the local web interface, open **Ручное подключение → Данные входа Sunshine**. The username is `Eclipse` and the password is generated for this installation. If Sunshine already has a login, use the credentials previously set in Sunshine.
 
+To upgrade, close Eclipse and run the new installer over the existing installation. The installer preserves `Sunshine/eclipse.conf` and the `Sunshine/config` data, including the generated login and pairing records. The web interface can restart the Eclipse-managed Sunshine process. Restarting Sunshine can interrupt playback.
+
 ## Test a direct stream
 
 1. On the host, choose **Создать приглашение** on **Главная**. Eclipse starts the bundled Sunshine and prepares the invitation. Choose **Копировать** and send the full code to the guest.
 2. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная**. Paste the complete code and select the first-pairing option if Moonlight has never paired with this host.
-3. For the first connection, confirm pairing completion in Moonlight. Eclipse supplies the PIN and starts the selected app after the pairing dialog closes.
+3. For the first connection, confirm pairing completion in Moonlight. Eclipse supplies the PIN, verifies pairing, then starts the selected app. Each Sunshine host keeps its own pairing profile for future invitations.
 
 Keep both Eclipse windows open during the test. Choose **Остановить** or press Esc in Eclipse to end an active session. The [self-contained invitation](operations.md#use-self-contained-direct-invitations) connects the guest directly to a reachable UDP port on the host.
 

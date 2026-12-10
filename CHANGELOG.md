@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep Windows Sunshine settings, saved login and pairing state through Eclipse updates and reinstallations.
+- Open each direct invitation with the correct Moonlight host profile. Import matching pairings from the previous shared profile and keep direct playback discovery on the tunnel.
+- Verify pairing before opening a stream and report Moonlight playback failures when it closes its error dialog with a zero exit status.
+- Keep Sunshine managed by Eclipse when it restarts from its Windows web interface.
+- End a pending invitation with a clear message when its advertised router mapping changes and no other advertised listener remains available.
 - Keep automatic host invitations and streams on their original network interface when a VPN changes the default route on Windows or macOS.
 - Verify TCP and UDP forwarding when an invitation falls back to a reachable IPv6 endpoint.
 - Fix delayed invitation codes on macOS and show them in place of the Create button with a Copy action. Hide the compact Stop button when there is no session to stop.

@@ -185,14 +185,21 @@ func mapLocalIPv4(ctx context.Context, prefix netip.Prefix, interfaceIndex int) 
 		return hostPath{}, err
 	}
 	port := socket.LocalAddr().(*net.UDPAddr).AddrPort().Port()
+	changed, invalidate := context.WithCancel(context.Background())
+	mapped := func(endpoint netip.AddrPort, release func()) hostPath {
+		return hostPath{socket: socket, endpoint: endpoint, changed: changed, release: func() {
+			release()
+			invalidate()
+		}}
+	}
 
 	mapping, cancel := context.WithTimeout(ctx, 2*time.Second)
 	gateway, mappingErr := ipv4Gateway(mapping, interfaceIndex)
 	if mappingErr == nil {
-		endpoint, release, err := mapGatewayUDP(mapping, netip.AddrPortFrom(gateway, 5351), local, port, interfaceIndex)
+		endpoint, release, err := mapGatewayUDP(mapping, netip.AddrPortFrom(gateway, 5351), local, port, interfaceIndex, invalidate)
 		if err == nil {
 			cancel()
-			return hostPath{socket, endpoint, release}, nil
+			return mapped(endpoint, release), nil
 		}
 		mappingErr = err
 	}
@@ -200,13 +207,15 @@ func mapLocalIPv4(ctx context.Context, prefix netip.Prefix, interfaceIndex int) 
 
 	igd, err := discoverIGD(ctx, prefix, interfaceIndex)
 	if err == nil {
-		endpoint, release, err := igd.mapUDP(ctx, local, port)
+		endpoint, release, err := igd.mapUDP(ctx, local, port, invalidate)
 		if err == nil {
-			return hostPath{socket, endpoint, release}, nil
+			return mapped(endpoint, release), nil
 		}
 		socket.Close()
+		invalidate()
 		return hostPath{}, errors.Join(mappingErr, err)
 	}
 	socket.Close()
+	invalidate()
 	return hostPath{}, errors.Join(mappingErr, err)
 }

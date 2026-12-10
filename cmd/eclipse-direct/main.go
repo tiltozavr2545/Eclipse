@@ -134,6 +134,9 @@ func run() (result error) {
 		defer listeners.Close()
 		line, key, invitation, err := listeners.NewInvitation()
 		if err != nil {
+			if errors.Is(err, tunnel.ErrHostEndpointChanged) {
+				return connectionFailure(err, true)
+			}
 			return sessionFailure("Не удалось сформировать код приглашения.", err)
 		}
 		if *sunshine != "" {
@@ -196,12 +199,35 @@ func run() (result error) {
 		<-ctx.Done()
 		return nil
 	}
-	viewerHost := net.JoinHostPort("127.0.0.1", strconv.Itoa(tunnel.BundledStreamPort))
-	if *pair {
+	viewerHost := net.JoinHostPort(viewerLoopback, strconv.Itoa(tunnel.BundledStreamPort))
+	hostID, err := identifySunshine(ctx, viewerHost)
+	if err != nil {
+		return sessionFailure("Не удалось проверить Sunshine через туннель. Проверь, что хост запущен в режиме приглашения.", err)
+	}
+	baseDir := *viewerDir
+	if baseDir == "" {
+		baseDir = filepath.Dir(*moonlight)
+	}
+	profile, paired, err := prepareViewerProfile(baseDir, hostID, tunnel.BundledStreamPort)
+	if err != nil {
+		return sessionFailure("Не удалось подготовить профиль Moonlight для этого компьютера.", err)
+	}
+	viewer := viewerProcess{path: *moonlight, dir: profile, address: viewerHost}
+	var pairError error
+	if paired {
+		pairError = viewer.verifyPair(ctx)
+	} else {
+		pairError = errors.New("Moonlight has no pairing for this host")
+	}
+	if pairError != nil && *pair {
 		reportStatus("Сопрягаю Moonlight с Sunshine. Подтверди сопряжение в Moonlight.")
-		if err := runViewer(ctx, *moonlight, *viewerDir, []string{"pair", "--pin", pairingPIN(code), viewerHost}); err != nil {
+		if err := runViewer(ctx, viewer.path, viewer.dir, []string{"pair", "--pin", pairingPIN(code), viewerHost}); err != nil {
 			return componentFailure("Moonlight", "сопряжение", err)
 		}
+		pairError = viewer.verifyPair(ctx)
+	}
+	if pairError != nil {
+		return sessionFailure("Sunshine не подтвердил сопряжение. Проверь хост и выбери первое сопряжение при подключении.", pairError)
 	}
 	args := []string{"stream", "--packet-size", strconv.Itoa(tunnel.StreamPacketSize)}
 	for _, option := range []struct{ name, value string }{
@@ -213,7 +239,7 @@ func run() (result error) {
 	}
 	args = append(args, "--", viewerHost, *app)
 	firstLaunch := true
-	err = runRecoverableViewer(ctx, link, check, func(viewer context.Context) error {
+	err = runRecoverableViewer(ctx, link, check, func(playback context.Context) error {
 		if firstLaunch {
 			reportStatus("Запускаю стрим в Moonlight…")
 			firstLaunch = false
@@ -226,10 +252,7 @@ func run() (result error) {
 			stackStop = stop
 			reportStatus("Связь снова доступна. Перезапускаю стрим в Moonlight…")
 		}
-		if err := runViewer(viewer, *moonlight, *viewerDir, args); err != nil {
-			return componentFailure("Moonlight", "стрим", err)
-		}
-		return nil
+		return viewer.stream(playback, args)
 	})
 	if errors.Is(err, errRecoveryTimeout) {
 		return recoveryFailure(err)
@@ -297,28 +320,43 @@ func startSunshine(ctx context.Context, path, dir, config, dataDir, pin string, 
 	}
 	args = append(args, "port="+port)
 	if direct {
-		args = append(args, "bind_address=127.0.0.1", "upnp=disabled")
+		args = append(args, "bind_address=127.0.0.1", "external_ip=127.0.0.1", "upnp=disabled")
 	}
 	child, cancel := context.WithCancel(ctx)
-	command, err := component(child, path, dir, args)
+	launch := func() (*exec.Cmd, error) {
+		command, err := component(child, path, dir, args)
+		if err != nil {
+			return nil, err
+		}
+		configureSunshine(command)
+		command.WaitDelay = sunshineconfig.ShutdownGrace
+		command.Cancel = func() error { return shutdownSunshine(command.Process) }
+		if pin != "" {
+			command.Stdin = strings.NewReader(pin + "\n")
+		}
+		return command, command.Start()
+	}
+	command, err := launch()
 	if err != nil {
-		cancel()
-		return nil, componentFailure("Sunshine", "запуск", err)
-	}
-	command.WaitDelay = sunshineconfig.ShutdownGrace
-	command.Cancel = func() error { return shutdownSunshine(command.Process) }
-	if pin != "" {
-		command.Stdin = strings.NewReader(pin + "\n")
-	}
-	if err := command.Start(); err != nil {
 		cancel()
 		return nil, componentFailure("Sunshine", "запуск", err)
 	}
 	done := make(chan struct{})
 	var exitError error
 	go func() {
-		exitError = command.Wait()
-		close(done)
+		defer close(done)
+		for {
+			restarting, err := waitSunshine(command)
+			if err != nil || !restarting || child.Err() != nil {
+				exitError = err
+				return
+			}
+			command, err = launch()
+			if err != nil {
+				exitError = err
+				return
+			}
+		}
 	}()
 	exited := func(stage string) error {
 		if exitError != nil {

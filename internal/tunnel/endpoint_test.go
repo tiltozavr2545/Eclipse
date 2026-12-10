@@ -124,7 +124,7 @@ func TestUPnPTemporaryMapping(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			serviceClient := igdService{control: gateway.URL, service: service}
-			endpoint, release, err := serviceClient.mapUDP(ctx, netip.MustParseAddr("192.168.1.23"), 45000)
+			endpoint, release, err := serviceClient.mapUDP(ctx, netip.MustParseAddr("192.168.1.23"), 45000, func() {})
 			if !test.mapped {
 				if err == nil || len(requests) != 1 {
 					t.Fatalf("non-public WAN address was mapped: %v", err)
@@ -174,7 +174,7 @@ func TestUPnPLeaseRetriesRenewalThenDeletes(t *testing.T) {
 	}))
 	defer gateway.Close()
 	igd := igdService{control: gateway.URL, service: service}
-	_, release, err := igd.mapUDP(t.Context(), netip.MustParseAddr("192.168.1.23"), 45000)
+	_, release, err := igd.mapUDP(t.Context(), netip.MustParseAddr("192.168.1.23"), 45000, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}

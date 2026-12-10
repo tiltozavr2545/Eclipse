@@ -38,6 +38,8 @@ func reportFailure(err error) {
 func connectionFailure(err error, host bool) error {
 	var message string
 	switch {
+	case errors.Is(err, tunnel.ErrHostEndpointChanged):
+		message = "Внешний адрес или UDP-порт изменился. Создай новое приглашение и отправь его гостю."
 	case errors.Is(err, tunnel.ErrInvitationExpired):
 		message = "Приглашение истекло: за 5 минут гость не подключился. Создай новый код."
 	case errors.Is(err, tunnel.ErrNoPath):

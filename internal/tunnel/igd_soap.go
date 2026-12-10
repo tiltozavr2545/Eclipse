@@ -58,30 +58,38 @@ type extIPResponse struct {
 }
 
 // mapUDP requests a UPnP UDP port mapping for local and returns a cleanup func.
-func (g igdService) mapUDP(ctx context.Context, local netip.Addr, port uint16) (netip.AddrPort, func(), error) {
+func (g igdService) externalIPv4(ctx context.Context) (netip.Addr, error) {
+	reply, err := g.call(ctx, "GetExternalIPAddress",
+		`<u:GetExternalIPAddress xmlns:u="`+g.service+`"></u:GetExternalIPAddress>`)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("igd: GetExternalIPAddress: %w", err)
+	}
+	var res extIPResponse
+	if err := xml.Unmarshal(reply, &res); err != nil {
+		return netip.Addr{}, fmt.Errorf("igd: decode GetExternalIPAddress: %w", err)
+	}
+	ext, err := netip.ParseAddr(strings.TrimSpace(res.ExternalIPAddress))
+	if err != nil || !ext.Is4() {
+		return netip.Addr{}, fmt.Errorf("igd: invalid external address %q", res.ExternalIPAddress)
+	}
+	return ext, nil
+}
+
+func (g igdService) mapUDP(ctx context.Context, local netip.Addr, port uint16, endpointChanged func()) (netip.AddrPort, func(), error) {
 	ip := local.Unmap()
 	if !ip.Is4() || !ip.IsPrivate() || port == 0 {
 		return netip.AddrPort{}, nil, fmt.Errorf("igd: expected a private IPv4 address and UDP port")
 	}
-	reply, err := g.call(ctx, "GetExternalIPAddress",
-		`<u:GetExternalIPAddress xmlns:u="`+g.service+`"></u:GetExternalIPAddress>`)
+	ext, err := g.externalIPv4(ctx)
 	if err != nil {
-		return netip.AddrPort{}, nil, fmt.Errorf("igd: GetExternalIPAddress: %w", err)
-	}
-	var res extIPResponse
-	if err := xml.Unmarshal(reply, &res); err != nil {
-		return netip.AddrPort{}, nil, fmt.Errorf("igd: decode GetExternalIPAddress: %w", err)
-	}
-	ext, err := netip.ParseAddr(strings.TrimSpace(res.ExternalIPAddress))
-	if err != nil || !ext.Is4() {
-		return netip.AddrPort{}, nil, fmt.Errorf("igd: invalid external address %q", res.ExternalIPAddress)
+		return netip.AddrPort{}, nil, err
 	}
 	if !publicAddress(ext) {
 		return netip.AddrPort{}, nil, ErrGatewayNotPublic
 	}
 	endpoint := netip.AddrPortFrom(ext, port)
 	mapping := fmt.Sprintf(`<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol>`, port)
-	request := func(ctx context.Context, _ netip.AddrPort, lifetime uint32) (udpLease, error) {
+	request := func(ctx context.Context, previous netip.AddrPort, lifetime uint32) (udpLease, error) {
 		if lifetime == 0 {
 			_, err := g.call(ctx, "DeletePortMapping", g.mappingAction("DeletePortMapping", mapping))
 			return udpLease{}, err
@@ -92,13 +100,23 @@ func (g igdService) mapUDP(ctx context.Context, local netip.Addr, port uint16) (
 		if _, err := g.call(ctx, "AddPortMapping", g.mappingAction("AddPortMapping", args)); err != nil {
 			return udpLease{}, fmt.Errorf("igd: AddPortMapping: %w", err)
 		}
-		return udpLease{endpoint, g.mappingLifetime(ctx, mapping, time.Duration(lifetime)*time.Second)}, nil
+		lease := g.mappingLifetime(ctx, mapping, time.Duration(lifetime)*time.Second)
+		if previous.IsValid() {
+			check, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+			defer cancel()
+			if address, err := g.externalIPv4(check); err == nil {
+				previous = netip.AddrPortFrom(address, port)
+			}
+		} else {
+			previous = endpoint
+		}
+		return udpLease{previous, lease}, nil
 	}
-	lease, err := request(ctx, endpoint, requestedLease)
+	lease, err := request(ctx, netip.AddrPort{}, requestedLease)
 	if err != nil {
 		return netip.AddrPort{}, nil, err
 	}
-	return endpoint, maintainLease(lease, request), nil
+	return endpoint, maintainLease(lease, request, endpointChanged), nil
 }
 
 func (g igdService) mappingAction(action, args string) string {

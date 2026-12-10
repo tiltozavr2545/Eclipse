@@ -26,7 +26,7 @@ type leaseRequest func(context.Context, netip.AddrPort, uint32) (udpLease, error
 
 // mapGatewayUDP maps the session port through a local gateway. A returned
 // lease owns its renewal and deletion until the caller releases it.
-func mapGatewayUDP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, port uint16, interfaceIndex int) (netip.AddrPort, func(), error) {
+func mapGatewayUDP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, port uint16, interfaceIndex int, endpointChanged func()) (netip.AddrPort, func(), error) {
 	var nonce [12]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return netip.AddrPort{}, nil, err
@@ -46,11 +46,11 @@ func mapGatewayUDP(ctx context.Context, gateway netip.AddrPort, local netip.Addr
 	lease, pcpErr := acquireLease(pcpCtx, pcp)
 	cancel()
 	if pcpErr == nil {
-		return lease.endpoint, maintainLease(lease, pcp), nil
+		return lease.endpoint, maintainLease(lease, pcp, endpointChanged), nil
 	}
 	lease, pmpErr := acquireLease(ctx, pmp)
 	if pmpErr == nil {
-		return lease.endpoint, maintainLease(lease, pmp), nil
+		return lease.endpoint, maintainLease(lease, pmp, endpointChanged), nil
 	}
 	return netip.AddrPort{}, nil, errors.Join(fmt.Errorf("PCP: %w", pcpErr), fmt.Errorf("NAT-PMP: %w", pmpErr))
 }
@@ -71,7 +71,7 @@ func acquireLease(ctx context.Context, request leaseRequest) (udpLease, error) {
 	return lease, nil
 }
 
-func maintainLease(lease udpLease, request leaseRequest) func() {
+func maintainLease(lease udpLease, request leaseRequest, endpointChanged func()) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -95,8 +95,14 @@ func maintainLease(lease udpLease, request leaseRequest) func() {
 			updated, err := request(renew, lease.endpoint, requestedLease)
 			stop()
 			if err != nil || updated.lifetime == 0 {
+				if errors.Is(err, ErrGatewayNotPublic) {
+					endpointChanged()
+				}
 				delay = min(lease.lifetime/4, 30*time.Second)
 				continue
+			}
+			if updated.endpoint != lease.endpoint {
+				endpointChanged()
 			}
 			lease = updated
 			delay = lease.lifetime / 2

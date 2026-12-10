@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
@@ -15,6 +16,13 @@ type hostPath struct {
 	socket   *net.UDPConn
 	endpoint netip.AddrPort
 	release  func()
+	changed  context.Context
+}
+
+var ErrHostEndpointChanged = errors.New("host UDP mapping changed while waiting for the guest")
+
+func (p hostPath) mappingChanged() bool {
+	return p.changed != nil && p.changed.Err() != nil
 }
 
 func (p *hostPath) close() {
@@ -50,7 +58,12 @@ func (h *HostListeners) closeUnused(selected int) {
 func (h *HostListeners) NewInvitation() (string, *ecdh.PrivateKey, PeerCode, error) {
 	endpoints := make([]netip.AddrPort, 0, len(h.paths))
 	for _, path := range h.paths {
-		endpoints = append(endpoints, path.endpoint)
+		if !path.mappingChanged() {
+			endpoints = append(endpoints, path.endpoint)
+		}
+	}
+	if len(h.paths) != 0 && len(endpoints) == 0 {
+		return "", nil, PeerCode{}, ErrHostEndpointChanged
 	}
 	return NewInvitation(endpoints...)
 }
@@ -69,17 +82,35 @@ func (h *HostListeners) Accept(ctx context.Context, key *ecdh.PrivateKey, code P
 		err   error
 	}
 	results := make(chan result, len(h.paths))
+	pending := 0
+	changed := false
 	for i, path := range h.paths {
+		if !slices.Contains(code.Endpoints, path.endpoint) {
+			continue
+		}
+		if path.mappingChanged() {
+			changed = true
+			continue
+		}
+		pending++
 		go func() {
-			guest, err := awaitJoin(wait, path.socket, key, code)
+			pathWait, stop := context.WithCancel(wait)
+			defer stop()
+			if path.changed != nil {
+				unwatch := context.AfterFunc(path.changed, stop)
+				defer unwatch()
+			}
+			guest, err := awaitJoin(pathWait, path.socket, key, code)
 			results <- result{i, guest, err}
 		}()
 	}
 	var selected *result
 	var lastError error
-	for range h.paths {
+	for range pending {
 		result := <-results
-		if result.err != nil {
+		if h.paths[result.index].mappingChanged() {
+			changed = true
+		} else if result.err != nil {
 			lastError = result.err
 		} else if selected == nil && wait.Err() == nil {
 			selected = &result
@@ -90,10 +121,16 @@ func (h *HostListeners) Accept(ctx context.Context, key *ecdh.PrivateKey, code P
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
+		if changed {
+			return nil, nil, ErrHostEndpointChanged
+		}
 		if wait.Err() != nil {
 			return nil, nil, ErrInvitationExpired
 		}
-		return nil, nil, lastError
+		if lastError != nil {
+			return nil, nil, lastError
+		}
+		return nil, nil, errors.New("no UDP listener matches the invitation")
 	}
 	h.closeUnused(selected.index)
 	return openPeer(ctx, true, key, h.paths[selected.index].socket, selected.guest.key, code.Secret, selected.guest.endpoint)

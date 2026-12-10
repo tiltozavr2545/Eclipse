@@ -37,6 +37,12 @@ Section "Eclipse" Main
   SectionIn RO
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD_DIR}/*"
+  ; Keep the live configuration out of the generated uninstall manifest.
+  SetOutPath "$INSTDIR\Sunshine"
+  SetOverwrite off
+  File /oname=eclipse.conf "${SUNSHINE_CONFIG}"
+  SetOverwrite on
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Eclipse.lnk" "$INSTDIR\Eclipse.exe" "" "$INSTDIR\eclipse.ico"
   ReadRegDWORD $0 HKCU "${UNINSTALL_KEY}" "DesktopShortcut"

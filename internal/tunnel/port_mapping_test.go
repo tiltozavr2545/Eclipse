@@ -64,7 +64,7 @@ func TestGatewayUDPMapping(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			endpoint, release, err := mapGatewayUDP(ctx, gateway, gateway.Addr(), internalPort, 0)
+			endpoint, release, err := mapGatewayUDP(ctx, gateway, gateway.Addr(), internalPort, 0, func() {})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,10 +113,12 @@ func TestGatewayLeaseRenewsThenDeletes(t *testing.T) {
 		lifetime uint32
 	}
 	requests := make(chan request, 2)
+	changed, invalidate := context.WithCancel(t.Context())
+	defer invalidate()
 	release := maintainLease(udpLease{first, 40 * time.Millisecond}, func(_ context.Context, endpoint netip.AddrPort, lifetime uint32) (udpLease, error) {
 		requests <- request{endpoint, lifetime}
 		return udpLease{renewed, time.Hour}, nil
-	})
+	}, invalidate)
 	t.Cleanup(release)
 	select {
 	case renewal := <-requests:
@@ -125,6 +127,11 @@ func TestGatewayLeaseRenewsThenDeletes(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("lease was not renewed")
+	}
+	select {
+	case <-changed.Done():
+	case <-time.After(time.Second):
+		t.Fatal("changed endpoint did not invalidate the advertised mapping")
 	}
 	release()
 	if len(requests) != 1 {

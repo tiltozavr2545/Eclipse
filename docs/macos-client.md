@@ -22,6 +22,8 @@ Eclipse creates the local Sunshine login on the first host startup and waits up 
 2. The invitation replaces **Создать приглашение** as soon as the host is ready. Use **Копировать** to share the full code. The guest has five minutes to connect. The code clears when a guest connects, the invitation expires, or the host stops the session.
 3. On the guest, adjust **Настройки** if needed, then choose **Ввести код приглашения** on **Главная** and paste the full code. Select the first-pairing option if Moonlight has never paired with this host. Confirm pairing completion in Moonlight when prompted.
 
+Eclipse keeps a separate pairing profile for each Sunshine host and reuses a matching pairing from an earlier Eclipse installation when it is available. If Eclipse reports that pairing could not be verified, select the first-pairing option when trying again.
+
 The [self-contained invitation](operations.md#use-self-contained-direct-invitations) connects the guest directly to a reachable UDP port on the host.
 
 If a connection fails, read the reason in the status area. During a brief interruption, leave both clients open so Eclipse can try to resume the stream. See [diagnostics and recovery](operations.md#diagnose-and-recover-direct-sessions).

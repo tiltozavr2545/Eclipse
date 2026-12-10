@@ -49,6 +49,8 @@ Repeat on separate home networks with public IPv4, PCP, NAT-PMP, UPnP and IPv6. 
 
 Verify that an active UPnP mapping is renewed on the router. On exit, check that the mapping and other session-owned resources are removed, Sunshine restores any display changes, and ordinary internet access works. Repeat after interruption and restart.
 
+While the host is waiting for a guest, verify what happens if a router changes the only advertised mapping during renewal. Eclipse should end the pending invitation and ask for a new code. With another reachable endpoint in the original code, the guest should still be able to connect through it.
+
 Run the host VPN checks on Windows and macOS with the guest on a separate network. Create a session with the VPN already connected, then create another invitation and toggle the VPN before the guest joins. For an active stream, toggle the VPN again and check that playback continues or recovers on the same connection. Repeat with a mapped IPv4 endpoint and a public IPv6 endpoint. Check that unrelated internet traffic follows the system's VPN policy before, during, and after the session.
 
 ## Local signaling diagnostics
@@ -70,11 +72,11 @@ A candidate publication replaces the publisher’s previous list. Start at gener
 
 The host application opens embedded UDP listeners and starts its bundled Sunshine. It collects public interface addresses and can obtain a temporary UDP port mapping through PCP, NAT-PMP, or UPnP. The invitation includes those addresses and ports, an ephemeral host public key and a random authorization secret. Share the code with the intended guest only. It expires after five minutes and admits one guest. The guest checks all advertised paths and runs AmneziaWG over the selected socket.
 
-On the host, create an invitation. On the guest, paste the complete code. For a new Sunshine host, select first-time pairing and confirm completion in Moonlight. The bundled Sunshine receives the pairing PIN automatically. Eclipse starts the selected stream after closing the pairing window. On later visits, leave first-time pairing off.
+On the host, create an invitation. On the guest, paste the complete code. For a new Sunshine host, select first-time pairing and confirm completion in Moonlight. The bundled Sunshine receives the pairing PIN automatically. Eclipse verifies pairing with that Sunshine host before starting the selected stream. On later visits to the same host, leave first-time pairing off.
 
 The embedded listener exchanges keys with the guest and requires a working incoming UDP path on the host. A public IPv6 address may still need an inbound firewall rule and an IPv6-capable guest. An IPv4 mapping must reach a public port, which requires upstream support when the gateway itself is behind CGNAT. If no host endpoint is reachable, the direct invitation cannot connect. For an existing manual forwarding rule, use `eclipse-direct -host -endpoint public-ip:port` after launching Sunshine. Keep the helper terminal open for the duration of the session.
 
-Direct invitations start with `eclipse2:` and use GameStream base port `24060`. When running `eclipse-direct -host` with an independently launched Sunshine, set `port = 24060`, `bind_address = 127.0.0.1`, and `upnp = disabled` before creating the invitation. Use the launcher's manual Sunshine action for LAN or existing-tunnel connections.
+Direct invitations start with `eclipse2:` and use GameStream base port `24060`. When running `eclipse-direct -host` with an independently launched Sunshine, set `port = 24060`, `bind_address = 127.0.0.1`, and `upnp = disabled` before creating the invitation. Leave Sunshine's `external_ip` empty or set it to `127.0.0.1` for direct mode. Use the launcher's manual Sunshine action for LAN or existing-tunnel connections.
 
 Only the GameStream ports are bridged over the userspace tunnel. The session renews its PCP, NAT-PMP, or UPnP mapping before expiration. Normal cleanup waits for any renewal already in progress and requests deletion of the session-owned mapping.
 

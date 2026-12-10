@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -215,6 +216,30 @@ func TestInvitationFallsBackToReachableEndpoint(t *testing.T) {
 		t.Run("TCP", func(t *testing.T) { testTCP(t, host, guest) })
 		t.Run("UDP", func(t *testing.T) { testUDP(t, host, guest) })
 	})
+}
+
+func TestInvitationReportsAChangedMapping(t *testing.T) {
+	socket := newLoopbackUDPConn(t)
+	mapping, invalidate := context.WithCancel(t.Context())
+	defer invalidate()
+	host := &HostListeners{paths: []hostPath{{socket: socket, endpoint: socket.LocalAddr().(*net.UDPAddr).AddrPort(), changed: mapping}}}
+	t.Cleanup(host.Close)
+	_, key, code, err := host.NewInvitation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	time.AfterFunc(50*time.Millisecond, invalidate)
+	if _, stop, err := host.Accept(ctx, key, code); !errors.Is(err, ErrHostEndpointChanged) {
+		if stop != nil {
+			stop()
+		}
+		t.Fatalf("Accept returned %v after the only mapping changed", err)
+	}
+	if _, _, _, err := host.NewInvitation(); !errors.Is(err, ErrHostEndpointChanged) {
+		t.Fatalf("NewInvitation returned %v for the invalidated mapping", err)
+	}
 }
 
 func testTCP(t *testing.T, alice, bob testPeer) {
