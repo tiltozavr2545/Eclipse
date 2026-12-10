@@ -3,7 +3,7 @@
 - [x] Define product scope, connection architecture and the device validation matrix.
 - [x] Use the shared direct helper in the Windows and macOS launchers, with host, guest, pairing and stream settings on both platforms.
 - [x] Maintain installers for Windows x64, macOS Intel and macOS Apple Silicon and run Go checks from the repository root.
-- [x] Cover local invitation exchange, AmneziaWG payload transfer, TCP and UDP forwarding and router mapping behavior with automated tests.
+- [x] Cover local invitation exchange, AmneziaWG payload transfer, TCP and UDP forwarding over IPv6, fallback to a reachable IPv6 endpoint, and router mapping behavior with automated tests.
 - [x] Give both desktop launchers separate invitation, manual connection and settings pages.
 - [x] Use a dedicated streaming port family for bundled Sunshine in direct sessions.
 - [x] Add PCP and NAT-PMP mapping and check multiple endpoints from one self-contained invitation.

@@ -212,7 +212,8 @@ func TestInvitationFallsBackToReachableEndpoint(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = socket.Close() })
 		host, guest := openTestInvitation(t, socket, true)
-		testUDP(t, host, guest)
+		t.Run("TCP", func(t *testing.T) { testTCP(t, host, guest) })
+		t.Run("UDP", func(t *testing.T) { testUDP(t, host, guest) })
 	})
 }
 
