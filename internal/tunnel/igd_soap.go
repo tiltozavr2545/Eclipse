@@ -5,16 +5,20 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
 	"time"
 )
 
+type dialContext func(context.Context, string, string) (net.Conn, error)
+
 // igdService addresses one WANIPConnection control point on a gateway.
 type igdService struct {
 	control string
 	service string
+	dial    dialContext
 }
 
 // call performs a SOAP 1.1 request and returns the raw response body.
@@ -29,7 +33,7 @@ func (g igdService) call(ctx context.Context, action, args string) ([]byte, erro
 	req.Header.Set("Content-Type", "text/xml")
 	req.Header.Set("SOAPAction", `"`+g.service+`#`+action+`"`)
 	client := &http.Client{
-		Transport:     &http.Transport{Proxy: nil, DisableCompression: true},
+		Transport:     &http.Transport{DialContext: g.dial, DisableCompression: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(req)

@@ -16,6 +16,11 @@ var (
 	errIPv4Gateway = errors.New("no IPv4 gateway on the local interface")
 )
 
+type directCandidate struct {
+	address        netip.Addr
+	interfaceIndex int
+}
+
 func publicAddress(ip netip.Addr) bool {
 	if ip.Is4() {
 		return ip.IsGlobalUnicast() && !ip.IsPrivate() && !sharedIPv4.Contains(ip)
@@ -42,7 +47,7 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 		if override.Addr().Is6() {
 			ip = netip.IPv6Unspecified()
 		}
-		socket, err := listenOn(ip, override.Port())
+		socket, err := listenInterfaceUDP(ctx, netip.AddrPortFrom(ip, override.Port()), 0, false)
 		if err != nil {
 			return nil, err
 		}
@@ -59,7 +64,7 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 		index  int
 	}
 	var private []localInterface
-	var direct [2][]netip.Addr
+	var direct [2][]directCandidate
 	for _, iface := range interfaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
 			continue
@@ -69,6 +74,7 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 			continue
 		}
 		var localIPv4 netip.Prefix
+		ipv6Index := 0
 		for _, addr := range addrs {
 			prefix, err := netip.ParsePrefix(addr.String())
 			if err != nil {
@@ -78,11 +84,22 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 			switch {
 			case publicAddress(ip):
 				family := 0
+				index := iface.Index
 				if ip.Is6() {
 					family = 1
+					if ipv6Index == 0 {
+						ipv6Index, err = ipv6InterfaceIndex(ctx, iface.Index)
+						if err != nil {
+							ipv6Index = -1
+						}
+					}
+					if ipv6Index < 0 {
+						continue
+					}
+					index = ipv6Index
 				}
-				if !slices.Contains(direct[family], ip) {
-					direct[family] = append(direct[family], ip)
+				if !slices.ContainsFunc(direct[family], func(candidate directCandidate) bool { return candidate.address == ip }) {
+					direct[family] = append(direct[family], directCandidate{ip, index})
 				}
 			case !localIPv4.IsValid() && ip.Is4() && (ip.IsPrivate() || sharedIPv4.Contains(ip)):
 				localIPv4 = prefix
@@ -97,7 +114,10 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 	if len(private) != 0 {
 		directLimit--
 	}
-	host.addDirectPaths(&direct, directLimit, listenOn)
+	bind := func(candidate directCandidate) (*net.UDPConn, error) {
+		return listenInterfaceUDP(ctx, netip.AddrPortFrom(candidate.address, 0), candidate.interfaceIndex, false)
+	}
+	host.addDirectPaths(&direct, directLimit, bind)
 
 	discover, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -129,7 +149,7 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 		host.Close()
 		return nil, err
 	}
-	host.addDirectPaths(&direct, maxEndpoints, listenOn)
+	host.addDirectPaths(&direct, maxEndpoints, bind)
 	if len(host.paths) != 0 {
 		return host, nil
 	}
@@ -140,13 +160,13 @@ func ListenHost(ctx context.Context, override netip.AddrPort) (*HostListeners, e
 }
 
 // Alternate families so that many addresses of one family do not crowd out the other.
-func (h *HostListeners) addDirectPaths(direct *[2][]netip.Addr, limit int, bind func(netip.Addr, uint16) (*net.UDPConn, error)) {
+func (h *HostListeners) addDirectPaths(direct *[2][]directCandidate, limit int, bind func(directCandidate) (*net.UDPConn, error)) {
 	for len(h.paths) < limit && len(direct[0])+len(direct[1]) != 0 {
 		for family := range direct {
 			for len(direct[family]) != 0 && len(h.paths) < limit {
-				ip := direct[family][0]
+				candidate := direct[family][0]
 				direct[family] = direct[family][1:]
-				socket, err := bind(ip, 0)
+				socket, err := bind(candidate)
 				if err != nil {
 					continue
 				}
@@ -160,7 +180,7 @@ func (h *HostListeners) addDirectPaths(direct *[2][]netip.Addr, limit int, bind 
 
 func mapLocalIPv4(ctx context.Context, prefix netip.Prefix, interfaceIndex int) (hostPath, error) {
 	local := prefix.Addr()
-	socket, err := listenOn(local, 0)
+	socket, err := listenInterfaceUDP(ctx, netip.AddrPortFrom(local, 0), interfaceIndex, false)
 	if err != nil {
 		return hostPath{}, err
 	}
@@ -169,7 +189,7 @@ func mapLocalIPv4(ctx context.Context, prefix netip.Prefix, interfaceIndex int) 
 	mapping, cancel := context.WithTimeout(ctx, 2*time.Second)
 	gateway, mappingErr := ipv4Gateway(mapping, interfaceIndex)
 	if mappingErr == nil {
-		endpoint, release, err := mapGatewayUDP(mapping, netip.AddrPortFrom(gateway, 5351), local, port)
+		endpoint, release, err := mapGatewayUDP(mapping, netip.AddrPortFrom(gateway, 5351), local, port, interfaceIndex)
 		if err == nil {
 			cancel()
 			return hostPath{socket, endpoint, release}, nil
@@ -178,7 +198,7 @@ func mapLocalIPv4(ctx context.Context, prefix netip.Prefix, interfaceIndex int) 
 	}
 	cancel()
 
-	igd, err := discoverIGD(ctx, prefix)
+	igd, err := discoverIGD(ctx, prefix, interfaceIndex)
 	if err == nil {
 		endpoint, release, err := igd.mapUDP(ctx, local, port)
 		if err == nil {
@@ -189,12 +209,4 @@ func mapLocalIPv4(ctx context.Context, prefix netip.Prefix, interfaceIndex int) 
 	}
 	socket.Close()
 	return hostPath{}, errors.Join(mappingErr, err)
-}
-
-func listenOn(ip netip.Addr, port uint16) (*net.UDPConn, error) {
-	network := "udp4"
-	if ip.Is6() {
-		network = "udp6"
-	}
-	return net.ListenUDP(network, net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, port)))
 }

@@ -26,20 +26,23 @@ const (
 // returns the first WANIPConnection/WANPPPConnection :1/:2 service advertised
 // by a gateway on the private network. No network activity happens at init;
 // all I/O is confined to this call and is cancelled with ctx.
-func discoverIGD(ctx context.Context, local netip.Prefix) (igdService, error) {
+func discoverIGD(ctx context.Context, local netip.Prefix, interfaceIndex int) (igdService, error) {
 	if !local.IsValid() || !local.Addr().Is4() {
 		return igdService{}, errors.New("igd: local address must be a valid IPv4 address")
 	}
-	laddr := &net.UDPAddr{IP: local.Addr().AsSlice()}
 	raddr, err := net.ResolveUDPAddr("udp4", igdMulticastAddr)
 	if err != nil {
 		return igdService{}, fmt.Errorf("igd: resolve multicast: %w", err)
 	}
-	conn, err := net.ListenUDP("udp4", laddr)
+	conn, err := listenInterfaceUDP(ctx, netip.AddrPortFrom(local.Addr(), 0), interfaceIndex, true)
 	if err != nil {
-		return igdService{}, fmt.Errorf("igd: bind %v: %w", laddr, err)
+		return igdService{}, fmt.Errorf("igd: bind discovery socket: %w", err)
 	}
 	defer conn.Close()
+	dialer := net.Dialer{
+		LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(local.Addr(), 0)),
+		Control:   interfaceControl(interfaceIndex, false, false),
+	}
 	if err := conn.SetDeadline(time.Now().Add(igdSSDPTimeout)); err != nil {
 		return igdService{}, err
 	}
@@ -65,7 +68,7 @@ func discoverIGD(ctx context.Context, local netip.Prefix) (igdService, error) {
 			}
 			return igdService{}, fmt.Errorf("igd: read response: %w", err)
 		}
-		svc, err := parseIGDResponse(ctx, buf[:n], from, local)
+		svc, err := parseIGDResponse(ctx, buf[:n], from, local, dialer.DialContext)
 		if err == nil {
 			return svc, nil
 		}
@@ -77,7 +80,7 @@ func discoverIGD(ctx context.Context, local netip.Prefix) (igdService, error) {
 // source on the private network, and a LOCATION header pointing at an HTTP
 // URL whose literal host equals the source address. No redirects, proxies,
 // credentials or cross-host resolution are allowed.
-func parseIGDResponse(ctx context.Context, resp []byte, from *net.UDPAddr, local netip.Prefix) (igdService, error) {
+func parseIGDResponse(ctx context.Context, resp []byte, from *net.UDPAddr, local netip.Prefix, dial dialContext) (igdService, error) {
 	src := from.AddrPort().Addr().Unmap()
 	if !src.Is4() || !src.IsPrivate() || !local.Contains(src) {
 		return igdService{}, errors.New("igd: source is outside the local subnet")
@@ -90,12 +93,12 @@ func parseIGDResponse(ctx context.Context, resp []byte, from *net.UDPAddr, local
 	if response.StatusCode != http.StatusOK || response.Header.Get("Location") == "" {
 		return igdService{}, errors.New("igd: invalid SSDP response")
 	}
-	return fetchIGDDescription(ctx, response.Header.Get("Location"), src)
+	return fetchIGDDescription(ctx, response.Header.Get("Location"), src, dial)
 }
 
 // fetchIGDDescription GETs the device description and searches the XML tree
 // for a WANIPConnection or WANPPPConnection service of version 1 or 2.
-func fetchIGDDescription(ctx context.Context, location string, src netip.Addr) (igdService, error) {
+func fetchIGDDescription(ctx context.Context, location string, src netip.Addr, dial dialContext) (igdService, error) {
 	u, err := url.Parse(location)
 	if err != nil {
 		return igdService{}, fmt.Errorf("igd: bad LOCATION %q: %w", location, err)
@@ -111,7 +114,7 @@ func fetchIGDDescription(ctx context.Context, location string, src netip.Addr) (
 
 	// No proxy, no redirects.
 	client := &http.Client{
-		Transport: &http.Transport{Proxy: nil},
+		Transport: &http.Transport{DialContext: dial},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return errors.New("igd: redirects are not allowed")
 		},
@@ -143,6 +146,7 @@ func fetchIGDDescription(ctx context.Context, location string, src netip.Addr) (
 		return igdService{}, fmt.Errorf("igd: decode device description: %w", err)
 	}
 	if service, ok := description.Device.wanService(u); ok {
+		service.dial = dial
 		return service, nil
 	}
 	return igdService{}, fmt.Errorf("igd: no WAN connection service in %s", u)

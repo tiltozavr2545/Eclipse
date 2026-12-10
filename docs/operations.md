@@ -49,6 +49,8 @@ Repeat on separate home networks with public IPv4, PCP, NAT-PMP, UPnP and IPv6. 
 
 Verify that an active UPnP mapping is renewed on the router. On exit, check that the mapping and other session-owned resources are removed, Sunshine restores any display changes, and ordinary internet access works. Repeat after interruption and restart.
 
+Run the host VPN checks on Windows and macOS with the guest on a separate network. Create a session with the VPN already connected, then create another invitation and toggle the VPN before the guest joins. For an active stream, toggle the VPN again and check that playback continues or recovers on the same connection. Repeat with a mapped IPv4 endpoint and a public IPv6 endpoint. Check that unrelated internet traffic follows the system's VPN policy before, during, and after the session.
+
 ## Local signaling diagnostics
 
 Run `go run ./cmd/eclipse-signal` from the project directory. It binds to IPv4 loopback, uses a 15-minute session lifetime, and discards all state on restart. The JSON endpoints accept standard base64-encoded public tunnel keys. Share the invitation only with the intended guest and keep participant tokens local.
@@ -74,7 +76,13 @@ The embedded listener exchanges keys with the guest and requires a working incom
 
 Direct invitations start with `eclipse2:` and use GameStream base port `24060`. When running `eclipse-direct -host` with an independently launched Sunshine, set `port = 24060`, `bind_address = 127.0.0.1`, and `upnp = disabled` before creating the invitation. Use the launcher's manual Sunshine action for LAN or existing-tunnel connections.
 
-Regular OS traffic continues to use its existing route and DNS. Only the GameStream ports are bridged over the userspace tunnel. The session renews its PCP, NAT-PMP, or UPnP mapping before expiration. Normal cleanup waits for any renewal already in progress and requests deletion of the session-owned mapping.
+Only the GameStream ports are bridged over the userspace tunnel. The session renews its PCP, NAT-PMP, or UPnP mapping before expiration. Normal cleanup waits for any renewal already in progress and requests deletion of the session-owned mapping.
+
+## Host with a VPN
+
+For automatic hosting on Windows and macOS, Eclipse keeps the session and requests to the router on the interface that supplied the advertised address or mapping. Other traffic follows the system's routing and DNS policy, including any active VPN. An explicitly forwarded endpoint supplied through `-endpoint` uses normal system routing.
+
+If the VPN changes only the default route, the guest can use the same unexpired invitation while its advertised address and UDP port remain reachable. A VPN policy or firewall can still block direct UDP traffic. If the underlying network or advertised address changes, stop the session and share a fresh invitation.
 
 ## Diagnose and recover direct sessions
 

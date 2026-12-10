@@ -16,24 +16,29 @@ import (
 )
 
 func TestDirectPathsKeepAdditionalAddressesOfBothFamilies(t *testing.T) {
-	var candidates [2][]netip.Addr
-	for _, address := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "2001:db8::1", "2001:db8::2"} {
+	var candidates [2][]directCandidate
+	addresses := []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "2001:db8::1", "2001:db8::2"}
+	for index, address := range addresses {
 		ip := netip.MustParseAddr(address)
 		family := 0
 		if ip.Is6() {
 			family = 1
 		}
-		candidates[family] = append(candidates[family], ip)
+		candidates[family] = append(candidates[family], directCandidate{ip, index + 1})
 	}
 	host := &HostListeners{}
 	defer host.Close()
 	var tried []string
-	bind := func(ip netip.Addr, port uint16) (*net.UDPConn, error) {
+	bind := func(candidate directCandidate) (*net.UDPConn, error) {
+		ip := candidate.address
+		if candidate.interfaceIndex != slices.Index(addresses, ip.String())+1 {
+			t.Fatalf("unexpected interface index for %v", ip)
+		}
 		tried = append(tried, ip.String())
 		if ip == netip.MustParseAddr("192.0.2.1") {
 			return nil, fmt.Errorf("local address unavailable")
 		}
-		return listenOn(netip.MustParseAddr("127.0.0.1"), port)
+		return newLoopbackUDPConn(t), nil
 	}
 	host.addDirectPaths(&candidates, 3, bind)
 	if len(host.paths) != 3 || !slices.Equal(tried, []string{"192.0.2.1", "192.0.2.2", "2001:db8::1", "192.0.2.3"}) {

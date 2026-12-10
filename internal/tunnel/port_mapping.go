@@ -26,16 +26,20 @@ type leaseRequest func(context.Context, netip.AddrPort, uint32) (udpLease, error
 
 // mapGatewayUDP maps the session port through a local gateway. A returned
 // lease owns its renewal and deletion until the caller releases it.
-func mapGatewayUDP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, port uint16) (netip.AddrPort, func(), error) {
+func mapGatewayUDP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, port uint16, interfaceIndex int) (netip.AddrPort, func(), error) {
 	var nonce [12]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return netip.AddrPort{}, nil, err
 	}
+	dialer := &net.Dialer{
+		LocalAddr: net.UDPAddrFromAddrPort(netip.AddrPortFrom(local, 0)),
+		Control:   interfaceControl(interfaceIndex, false, false),
+	}
 	pcp := func(ctx context.Context, previous netip.AddrPort, lifetime uint32) (udpLease, error) {
-		return requestPCP(ctx, gateway, local, port, nonce, previous, lifetime)
+		return requestPCP(ctx, dialer, gateway, local, port, nonce, previous, lifetime)
 	}
 	pmp := func(ctx context.Context, previous netip.AddrPort, lifetime uint32) (udpLease, error) {
-		return requestNATPMP(ctx, gateway, local, port, previous, lifetime)
+		return requestNATPMP(ctx, dialer, gateway, port, previous, lifetime)
 	}
 
 	pcpCtx, cancel := context.WithTimeout(ctx, 650*time.Millisecond)
@@ -110,7 +114,7 @@ func deleteLease(request leaseRequest, endpoint netip.AddrPort) {
 	_, _ = request(ctx, endpoint, 0)
 }
 
-func requestPCP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, port uint16, nonce [12]byte, previous netip.AddrPort, lifetime uint32) (udpLease, error) {
+func requestPCP(ctx context.Context, dialer *net.Dialer, gateway netip.AddrPort, local netip.Addr, port uint16, nonce [12]byte, previous netip.AddrPort, lifetime uint32) (udpLease, error) {
 	var request [pcpMapSize]byte
 	request[0], request[1] = 2, 1
 	binary.BigEndian.PutUint32(request[4:8], lifetime)
@@ -127,7 +131,7 @@ func requestPCP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, p
 	ip := suggested.As16()
 	copy(request[44:], ip[:])
 
-	reply, err := exchangeGateway(ctx, gateway, local, request[:], 0, func(packet []byte) bool {
+	reply, err := exchangeGateway(ctx, dialer, gateway, request[:], 0, func(packet []byte) bool {
 		if len(packet) >= 4 && packet[0] == 0 && binary.BigEndian.Uint16(packet[2:4]) == 1 {
 			return true // NAT-PMP Unsupported Version
 		}
@@ -159,10 +163,10 @@ func requestPCP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, p
 	}, nil
 }
 
-func requestNATPMP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, port uint16, previous netip.AddrPort, lifetime uint32) (udpLease, error) {
+func requestNATPMP(ctx context.Context, dialer *net.Dialer, gateway netip.AddrPort, port uint16, previous netip.AddrPort, lifetime uint32) (udpLease, error) {
 	var external netip.Addr
 	if lifetime != 0 {
-		reply, err := exchangeNATPMP(ctx, gateway, local, []byte{0, 0}, 12, 0)
+		reply, err := exchangeNATPMP(ctx, dialer, gateway, []byte{0, 0}, 12, 0)
 		if err != nil {
 			return udpLease{}, err
 		}
@@ -178,7 +182,7 @@ func requestNATPMP(ctx context.Context, gateway netip.AddrPort, local netip.Addr
 		binary.BigEndian.PutUint16(request[6:8], previous.Port())
 	}
 	binary.BigEndian.PutUint32(request[8:12], lifetime)
-	reply, err := exchangeNATPMP(ctx, gateway, local, request[:], 16, port)
+	reply, err := exchangeNATPMP(ctx, dialer, gateway, request[:], 16, port)
 	if err != nil || lifetime == 0 {
 		return udpLease{}, err
 	}
@@ -188,8 +192,8 @@ func requestNATPMP(ctx context.Context, gateway netip.AddrPort, local netip.Addr
 	}, nil
 }
 
-func exchangeNATPMP(ctx context.Context, gateway netip.AddrPort, local netip.Addr, request []byte, size int, port uint16) ([]byte, error) {
-	reply, err := exchangeGateway(ctx, gateway, local, request, 250*time.Millisecond, func(packet []byte) bool {
+func exchangeNATPMP(ctx context.Context, dialer *net.Dialer, gateway netip.AddrPort, request []byte, size int, port uint16) ([]byte, error) {
+	reply, err := exchangeGateway(ctx, dialer, gateway, request, 250*time.Millisecond, func(packet []byte) bool {
 		if len(packet) < 8 || packet[0] != 0 || packet[1] != request[1]|0x80 {
 			return false
 		}
@@ -207,8 +211,7 @@ func exchangeNATPMP(ctx context.Context, gateway netip.AddrPort, local netip.Add
 	return reply, nil
 }
 
-func exchangeGateway(ctx context.Context, gateway netip.AddrPort, local netip.Addr, request []byte, retry time.Duration, matches func([]byte) bool) ([]byte, error) {
-	dialer := net.Dialer{LocalAddr: net.UDPAddrFromAddrPort(netip.AddrPortFrom(local, 0))}
+func exchangeGateway(ctx context.Context, dialer *net.Dialer, gateway netip.AddrPort, request []byte, retry time.Duration, matches func([]byte) bool) ([]byte, error) {
 	socket, err := dialer.DialContext(ctx, "udp4", gateway.String())
 	if err != nil {
 		return nil, err

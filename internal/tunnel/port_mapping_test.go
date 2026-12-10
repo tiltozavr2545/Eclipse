@@ -64,7 +64,7 @@ func TestGatewayUDPMapping(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			endpoint, release, err := mapGatewayUDP(ctx, gateway, gateway.Addr(), internalPort)
+			endpoint, release, err := mapGatewayUDP(ctx, gateway, gateway.Addr(), internalPort, 0)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep automatic host invitations and streams on their original network interface when a VPN changes the default route on Windows or macOS.
 - Verify TCP and UDP forwarding when an invitation falls back to a reachable IPv6 endpoint.
 - Fix delayed invitation codes on macOS and show them in place of the Create button with a Copy action. Hide the compact Stop button when there is no session to stop.
 - Restore media forwarding when Moonlight reconnects after packet loss, keep invitation-mode Sunshine on loopback, and allow Sunshine to shut down normally.
